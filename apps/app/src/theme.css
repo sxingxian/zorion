@@ -249,7 +249,7 @@ html, body { overflow-x: hidden; }
 .maploading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .mapctl { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 8px; z-index: 2; }
 .mapctl .sq { background: var(--bg); box-shadow: 0 1px 4px rgba(11, 11, 13, 0.18); font-weight: 800; font-size: 13px; }
-.mk { position: relative; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.mk { position: relative; display: flex; align-items: center; justify-content: center; pointer-events: none; width: max-content; height: max-content; } /* hug the round part; without this the box can stretch across the map and push side labels away */
 /* MapLibre places each marker with its own transform, so the pop-in runs on what's inside. */
 .mk > :first-child { animation: pop 0.4s var(--ease) backwards; }
 /* Labels hang outside the marker's round part, so the round part (or the pin's tip) sits exactly on the point. */
