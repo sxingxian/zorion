@@ -107,6 +107,7 @@ test('delete: the host deletes a meetup from Home and the guest link stops worki
   const link = await hostMeetup(page, ['Mia']);
   const mia = await joinAs(browser, link, 'Mia');
   await page.goto(`${APP}/`);
+  await expect(page.getByRole('link', { name: 'Midnight poetry party', exact: true })).toBeVisible();
   await page.getByRole('link', { name: /Delete Midnight poetry party/ }).click();
   await expect(page.getByText(/deletes the meetup for everyone/i)).toBeVisible();
   await expectRoomBetween(page, 'main');
