@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useState } from 'react';
 import { LIMITS, OWN_ICONS, halfRoundedUp } from '@zorion/core';
 import { CrewMap, ring } from './map';
 import { Credits } from './sources';
+import { planText, sharePlan } from './share';
 import { StartCard } from './start';
 import { ApiError, Link, type Me, api, deviceZone, fromLocalInput, navigate, openPro, toLocalInput, useAction, useInstall, when } from './lib';
 import { Actions, Btn, Check, Chevron, Chip, Cross, Facts, Field, Header, Icon, Loading, Mascot, Note, Oops, Person, Pick, Plus, Remove, Seg, AdSlot, Sponsored, Switch, Tally, Toast, copyText, hostSteps } from './ui';
@@ -454,6 +455,12 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
 
   // ----- confirmed -----
   const place = m.places.find((p: M) => p.id === m.chosenPlace);
+  const food = m.winner ? m.ballot.find((b: M) => b.key === m.winner) : null;
+  const plan = { name: m.name, when: sched, place: place ? { name: place.name, address: place.address, lat: place.lat, lng: place.lng } : null, food: m.winner ? { name: catName(m, m.winner), icon: food?.icon } : null, going: m.counts.going, link: m.link, gold: m.guestTheme === 'gold' };
+  const shareThePlan = async () => {
+    const r = await sharePlan(plan);
+    if (r === 'unsupported') setToast((await copyText(planText(plan))) ? 'Plan copied' : 'Could not share');
+  };
   return (
     <>
       <Header title={m.name} sub={m.status === 'ended' ? 'Ended' : 'Confirmed'} back="/" steps={hostStep(m)} />
@@ -463,7 +470,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
         <div className="only-phone"><MeetupMap source={`/meetups/${m.id}/map`} version={`confirmed:${m.chosenPlace}`} height={220} compact /></div>
         {m.unseenChanges > 0 && <Link to={`${base}/changes`} className="note ok pop" style={{ textDecoration: 'none', alignItems: 'center' }}><span className="grow">{m.unseenChanges} guest {m.unseenChanges === 1 ? 'change' : 'changes'} since you confirmed</span><Chevron /></Link>}
         {people}
-        <Actions><Btn onClick={share}>Share the plan</Btn><Btn kind="second" to={`${base}/edit`}>Edit</Btn></Actions>
+        <Actions><Btn onClick={shareThePlan}>Share the plan</Btn><Btn kind="second" to={`${base}/edit`}>Edit</Btn></Actions>
         <Toast text={toast} onDone={() => setToast(null)} />
       </main>
     </>
