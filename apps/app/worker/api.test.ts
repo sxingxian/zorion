@@ -454,6 +454,23 @@ describe('email in production', () => {
 });
 
 describe('outside calls', () => {
+  it('lets only the host delete a meetup, and the guest link stops working', async () => {
+    const owner = browser(app);
+    await signIn(owner, 'del-host@example.com');
+    const other = browser(app);
+    await signIn(other, 'del-other@example.com');
+    const made = await owner('POST', '/api/meetups', { name: 'Delete me', timeZone: 'Asia/Singapore', startsAt: '2026-11-13T12:00:00.000Z', invitees: ['Priya'], ballot: ['pizza', 'ramen'].map((key) => ({ key })) });
+    expect(made.status).toBe(200);
+    const mid = made.body.meetup.id;
+    const tok = made.body.meetup.link.split('/j/')[1];
+    expect((await other('DELETE', `/api/meetups/${mid}`)).status).toBeGreaterThanOrEqual(400);
+    expect((await owner('GET', `/api/meetups/${mid}`)).status).toBe(200);
+    expect((await owner('DELETE', `/api/meetups/${mid}`)).status).toBe(200);
+    expect((await owner('GET', `/api/meetups/${mid}`)).status).toBeGreaterThanOrEqual(400);
+    expect((await owner('GET', '/api/meetups')).body.meetups.find((x: any) => x.id === mid)).toBeUndefined();
+    expect((await browser(app)('GET', `/api/g/${tok}`)).status).toBe(404);
+  });
+
   it('calls fetch the way Workers requires, never as a method of deps (Illegal invocation)', async () => {
     const db = await testDb();
     // Like the Workers runtime: refuse to run when called with an object as `this`.
