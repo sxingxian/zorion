@@ -39,13 +39,12 @@ export function Home({ me }: { me: Me }) {
           {now.map((m) => {
             const pct = m.people ? Math.round((m.going / m.people) * 100) : 0;
             return (
-              <div key={m.id} className="mwrap">
-                <Link to={`/m/${m.id}`} className="card mcard">
-                  <span className="row between" style={{ alignItems: 'flex-start' }}><span className="display h1">{m.name}</span><Chip kind={m.status === 'confirmed' ? 'ok' : undefined}>{STATUS[m.status]}</Chip></span>
-                  <span className="small" style={{ fontSize: 14 }}>{when(m.startsAt, m.timeZone)}</span>
-                  <span className="row" style={{ marginTop: 'auto' }}><span className="bar"><b style={{ width: `${pct}%` }} /></span><span style={{ fontSize: 13, fontWeight: 600 }}>{m.going} of {m.people} going</span></span>
-                </Link>
-                <Link to={`/m/${m.id}/delete`} className="mdel" aria-label={`Delete ${m.name}`}>Delete</Link>
+              <div key={m.id} className="card mcard mwrap">
+                <Link to={`/m/${m.id}`} className="mlink" aria-label={m.name}>{null}</Link>
+                <span className="row between" style={{ alignItems: 'flex-start' }}><span className="display h1">{m.name}</span><Chip kind={m.status === 'confirmed' ? 'ok' : undefined}>{STATUS[m.status]}</Chip></span>
+                <span className="small" style={{ fontSize: 14 }}>{when(m.startsAt, m.timeZone)}</span>
+                <span className="row" style={{ marginTop: 'auto' }}><span className="bar"><b style={{ width: `${pct}%` }} /></span><span style={{ fontSize: 13, fontWeight: 600 }}>{m.going} of {m.people} going</span></span>
+                <span className="mfoot"><Link to={`/m/${m.id}/delete`} className="mdel" aria-label={`Delete ${m.name}`}>Delete</Link></span>
               </div>
             );
           })}
