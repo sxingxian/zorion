@@ -107,3 +107,32 @@ export async function telegramTo(page: Page, chatId: number): Promise<Array<{ su
   const { outbox } = await (await page.request.get(`${APP}/api/dev/outbox`)).json();
   return outbox.filter((m: { to: string }) => m.to === `telegram:${chatId}`);
 }
+
+/**
+ * Fails when two framed boxes (buttons, fields, cards, switches...) are stacked with less than 6px between them.
+ * Rows of a list (divided by lines) and the sticky action bar over scrolling content are meant to touch.
+ */
+export async function expectRoomBetween(page: Page, where: string) {
+  await page.waitForTimeout(500);
+  const found = await page.evaluate(() => {
+    const sel = 'button, a, input, select, textarea, [class*="card"], .switch, .confirm, .chip, .note, .pick, .opt, .kpi, .box, .panel, .banner, .tile, .chips, .grid2 > *';
+    const framed = (e: Element) => {
+      const cs = getComputedStyle(e); const r = e.getBoundingClientRect();
+      if (r.width < 8 || r.height < 8 || cs.visibility === 'hidden' || cs.display === 'none') return false;
+      return parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderBottomWidth) > 0 || (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent') || cs.boxShadow !== 'none';
+    };
+    const skip = '.seg button, .maplibregl-map, .mapwrap, .tbl, nav, .pager, .list > *, .person, .actions';
+    const els = [...document.querySelectorAll(sel)].filter((e) => framed(e) && !e.closest(skip));
+    const name = (e: Element) => `${e.tagName.toLowerCase()} "${(e.textContent || (e as HTMLInputElement).placeholder || '').trim().slice(0, 24)}"`;
+    const out: string[] = [];
+    for (const a of els) for (const b of els) {
+      if (a === b || a.contains(b) || b.contains(a)) continue;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      const gap = rb.top - ra.bottom;
+      if (Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left) > 12 && gap > -1.5 && gap < 6) out.push(`${name(a)} above ${name(b)}: ${gap.toFixed(1)}px`);
+    }
+    return [...new Set(out)];
+  });
+  expect(found, `boxes with no room between them on ${where}`).toEqual([]);
+}
+
