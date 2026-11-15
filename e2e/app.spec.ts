@@ -70,6 +70,22 @@ test('fixed date: from a new meetup to "it is on", with a typed start and no coo
   await expect(page.getByRole('heading', { name: "It's on" })).toBeVisible();
   await expect(page.getByText('3 going').first()).toBeVisible();
 
+  // Share the plan: the trip's details as text, with a picture of the plan.
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__shared = null;
+    (navigator as any).canShare = () => true;
+    (navigator as any).share = async (d: any) => { w.__shared = { text: d.text, files: (d.files ?? []).map((f: File) => ({ type: f.type, size: f.size })) }; };
+  });
+  await press(page, 'Share the plan');
+  await expect.poll(() => page.evaluate(() => (window as any).__shared)).not.toBeNull();
+  const shared = await page.evaluate(() => (window as any).__shared);
+  expect(shared.text).toMatch(/is on\nWhen: .+\nWhere: Fair Middle/);
+  expect(shared.text).toContain('Plan: http');
+  expect(shared.text).not.toMatch(/invited you/);
+  expect(shared.files[0].type).toBe('image/png');
+  expect(shared.files[0].size).toBeGreaterThan(20_000);
+
   await mia.page.reload();
   await expect(mia.page.getByRole('heading', { name: "It's on" })).toBeVisible();
   await expect(mia.page.getByText('Fair Middle').first()).toBeVisible();
