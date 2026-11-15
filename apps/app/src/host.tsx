@@ -39,18 +39,21 @@ export function Home({ me }: { me: Me }) {
           {now.map((m) => {
             const pct = m.people ? Math.round((m.going / m.people) * 100) : 0;
             return (
-              <Link key={m.id} to={`/m/${m.id}`} className="card mcard">
-                <span className="row between" style={{ alignItems: 'flex-start' }}><span className="display h1">{m.name}</span><Chip kind={m.status === 'confirmed' ? 'ok' : undefined}>{STATUS[m.status]}</Chip></span>
-                <span className="small" style={{ fontSize: 14 }}>{when(m.startsAt, m.timeZone)}</span>
-                <span className="row" style={{ marginTop: 'auto' }}><span className="bar"><b style={{ width: `${pct}%` }} /></span><span style={{ fontSize: 13, fontWeight: 600 }}>{m.going} of {m.people} going</span></span>
-              </Link>
+              <div key={m.id} className="mwrap">
+                <Link to={`/m/${m.id}`} className="card mcard">
+                  <span className="row between" style={{ alignItems: 'flex-start' }}><span className="display h1">{m.name}</span><Chip kind={m.status === 'confirmed' ? 'ok' : undefined}>{STATUS[m.status]}</Chip></span>
+                  <span className="small" style={{ fontSize: 14 }}>{when(m.startsAt, m.timeZone)}</span>
+                  <span className="row" style={{ marginTop: 'auto' }}><span className="bar"><b style={{ width: `${pct}%` }} /></span><span style={{ fontSize: 13, fontWeight: 600 }}>{m.going} of {m.people} going</span></span>
+                </Link>
+                <Link to={`/m/${m.id}/delete`} className="mdel" aria-label={`Delete ${m.name}`}>Delete</Link>
+              </div>
             );
           })}
         </div>
       )}
       {past.length > 0 && (
         <section className="group"><span className="label">Past</span>
-          <div className="list">{past.map((m) => <Link key={m.id} to={`/m/${m.id}`} className="li"><strong>{m.name}</strong><span className="small">{when(m.startsAt, m.timeZone).split(',')[0]}</span></Link>)}</div>
+          <div className="list">{past.map((m) => <div key={m.id} className="li"><Link to={`/m/${m.id}`} className="grow"><strong>{m.name}</strong> <span className="small">{when(m.startsAt, m.timeZone).split(',')[0]}</span></Link><Link to={`/m/${m.id}/delete`} className="mdel" aria-label={`Delete ${m.name}`}>Delete</Link></div>)}</div>
         </section>
       )}
       <AdSlot placement="host_home" show={me.features.ads} />
@@ -235,6 +238,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
 
   // ----- sub-pages -----
   if (sub === 'edit') return <EditMeetup m={m} base={base} call={call} busy={busy} error={error} pro={me.features.guestTheme} />;
+  if (sub === 'delete') return <DeleteMeetup m={m} base={base} run={run} busy={busy} error={error} id={id} />;
   if (sub === 'changes') return <Changes m={m} id={id} base={base} call={call} busy={busy} />;
   if (sub === 'person') {
     const p = m.people.find((x: M) => x.id === pid);
@@ -490,6 +494,19 @@ function EditMeetup({ m, base, call, busy, error, pro }: { m: M; base: string; c
         {pro && <div className="stack"><span className="label">Guest theme</span><Seg value={theme} onChange={setTheme} options={[{ value: 'pink', label: 'Pink' }, { value: 'gold', label: 'Gold' }]} /></div>}
         <Oops>{error}</Oops>
         <Actions><Btn busy={busy} disabled={!name.trim()} onClick={save}>Save</Btn><Btn kind="second" to={base}>Cancel</Btn></Actions>
+      </main>
+    </>
+  );
+}
+
+function DeleteMeetup({ m, base, run, busy, error, id }: { m: M; base: string; run: (fn: () => Promise<unknown>) => Promise<boolean>; busy: boolean; error: string | null; id: string }) {
+  return (
+    <>
+      <Header title="Delete meetup" sub={m.name} back={base} />
+      <main className="screen" style={{ gap: 14 }}>
+        <Note>This deletes the meetup for everyone, including all replies and starting places. Guests can no longer open their link. It can't be undone.</Note>
+        <Oops>{error}</Oops>
+        <Actions><Btn kind="second" className="danger" busy={busy} onClick={async () => (await run(async () => { await api('DELETE', `/meetups/${id}`); })) && navigate('/', true)}>Delete for everyone</Btn><Btn to={base}>Keep it</Btn></Actions>
       </main>
     </>
   );

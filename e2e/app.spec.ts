@@ -102,6 +102,21 @@ test('fixed date: from a new meetup to "it is on", with a typed start and no coo
   expect(map.people.filter((p: { kind: string }) => p.kind !== 'you').every((p: { kind: string; name: string | null }) => p.kind === 'rough' && p.name === null)).toBe(true);
 });
 
+test('delete: the host deletes a meetup from Home and the guest link stops working', async ({ page, browser }) => {
+  await signIn(page, 'host-delete@example.com');
+  const link = await hostMeetup(page, ['Mia']);
+  const mia = await joinAs(browser, link, 'Mia');
+  await page.goto(`${APP}/`);
+  await page.getByRole('link', { name: /Delete Midnight poetry party/ }).click();
+  await expect(page.getByText(/deletes the meetup for everyone/i)).toBeVisible();
+  await expectRoomBetween(page, 'main');
+  await press(page, 'Delete for everyone');
+  await expect(page.getByText('No meetups yet.')).toBeVisible();
+  await mia.page.reload();
+  await expect(page.getByText('Midnight poetry party')).toHaveCount(0);
+  await expect(mia.page.getByText(/link doesn't work|Link not active/i).first()).toBeVisible();
+});
+
 test('guest code: a new browser needs only the code, and three wrong tries pause it', async ({ page, browser }) => {
   await signIn(page, 'host-code@example.com');
   const link = await hostMeetup(page, ['Mia']);
