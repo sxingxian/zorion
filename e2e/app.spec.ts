@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { APP, hostMeetup, joinAs, press, signIn, tap, typeCode } from './helpers';
+import { APP, expectRoomBetween, hostMeetup, joinAs, press, signIn, tap, typeCode } from './helpers';
 
 test('fixed date: from a new meetup to "it is on", with a typed start and no coordinates shown to anyone', async ({ page, browser }) => {
   test.setTimeout(150_000);
@@ -10,6 +10,7 @@ test('fixed date: from a new meetup to "it is on", with a typed start and no coo
   const mia = await joinAs(browser, link, 'Mia');
   await tap(mia.page, 'Going');
   await tap(mia.page, 'Continue');
+  await expectRoomBetween(mia.page, "the guest's start step");
   await tap(mia.page, 'Use my location');
   await tap(mia.page, 'Pizza');
   await tap(mia.page, 'Tacos');
@@ -43,6 +44,7 @@ test('fixed date: from a new meetup to "it is on", with a typed start and no coo
   await expect(page.getByRole('button', { name: 'Find places' }).locator('visible=true')).toBeDisabled();
   await tap(page, 'Use my location');
   await expect(page.getByText('From your location')).toBeVisible();
+  await expectRoomBetween(page, "the host's voting screen");
   await tap(page, 'Find places');
   await expect(page.getByRole('heading', { name: 'Pick places' })).toBeVisible();
   await expect(page.getByText('Places: OpenStreetMap · Trip times: estimated from distance')).toBeVisible();
