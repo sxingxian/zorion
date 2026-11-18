@@ -3,9 +3,10 @@ import { LIMITS } from '@zorion/core';
 import { MeetupMap } from './meetupmap';
 import { Credits } from './sources';
 import { StartCard } from './start';
+import { TRAVEL, travelLabel } from './travel';
 import { Updates } from './updates';
 import { ApiError, Link, api, useAction, when } from './lib';
-import { Actions, Btn, Chevron, Chip, Codes, Facts, Field, Header, Icon, Loading, Mascot, Note, Oops, Pick, Pig, AdSlot, Switch, Toast, copyText, guestSteps } from './ui';
+import { Actions, Btn, Chevron, Chip, Codes, Facts, Field, Header, Icon, Loading, Mascot, Note, Oops, Pick, Pig, AdSlot, Seg, Switch, Toast, copyText, guestSteps } from './ui';
 
 type M = Record<string, any>;
 type View = 'auto' | 'code' | 'edit' | 'dates' | 'location' | 'categories' | 'rsvp' | 'place';
@@ -255,8 +256,15 @@ export function GuestFlow({ token, m, setM }: { token: string; m: M; setM: (m: M
         <main className="screen" style={{ padding: '6px 20px 24px', gap: 14 }}>
           <h1 className="display h1">Where are you starting from?</h1>
           <p className="small" style={{ fontSize: 14 }}>Used to find places fair to everyone. Deleted after the meetup.</p>
-          <StartCard titled={false} isSet={!!me.hasLocation} label={me.startLabel ?? null} search={async (q) => (await api('POST', `/g/${token}/start-search`, { q }))} save={async (at) => { setM((await api('POST', `/g/${token}/location`, at)).meetup); done(); }} />
-          <div className="only-phone"><MeetupMap source={`/g/${token}/map`} version={`start:${m.progress.total}:${me.showOnMap}`} height={200} compact /></div>
+          <StartCard titled={false} isSet={!!me.hasLocation} label={me.startLabel ?? null} search={async (q) => (await api('POST', `/g/${token}/start-search`, { q }))} save={async (at) => { const stay = m.guestTravel && m.travelChoices.length > 1; const r = await api('POST', `/g/${token}/location`, at); if (stay) setView('location'); setM(r.meetup); if (!stay) done(); }} />
+          {m.guestTravel && m.travelChoices.length > 1 && (
+            <div className="stack" style={{ gap: 8 }}>
+              <span className="label">How are you getting there?</span>
+              <Seg value={m.travelMode} onChange={(v: string) => call('/travel', { mode: v })} options={TRAVEL.filter(([v]) => m.travelChoices.includes(v)).map(([value, label]) => ({ value, label }))} />
+              <p className="small">The host suggested {travelLabel(m.defaultTravel)}. Your trip time uses what you pick.</p>
+            </div>
+          )}
+          <div className="only-phone"><MeetupMap source={`/g/${token}/map`} version={`start:${m.progress.total}:${me.showOnMap}:${m.travelMode}`} height={200} compact /></div>
           <Switch on={!!me.showOnMap} onChange={(show) => call('/map-visibility', { show })} title="Show me on the crew map" meta={me.showOnMap ? 'Others see your pin and name' : 'Off: a rough area, no name'} />
           {me.hasLocation && <Actions><Btn onClick={() => done()}>Continue</Btn></Actions>}
         </main>

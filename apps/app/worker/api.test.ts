@@ -310,6 +310,48 @@ describe('going back and the way to get there', () => {
   });
 });
 
+describe('guests pick how they travel', () => {
+  it('lets a Pro host open it, a guest pick their way, and uses each way for trip times', async () => {
+    const db = deps.db!;
+    const h = browser(app);
+    await signIn(h, 'travel-host@example.com');
+    const base = { name: 'Own way', timeZone: 'UTC', startsAt: '2026-11-20T12:00:00.000Z', ballot: [{ key: 'pizza' }], invitees: ['Mia'] };
+    expect((await h('POST', '/api/meetups', { ...base, guestTravel: true })).body.error).toBe('upgrade'); // Free can't
+    await db.query("update users set pro_grant_until = 'infinity' where email = 'travel-host@example.com'");
+    const m = (await h('POST', '/api/meetups', { ...base, guestTravel: true })).body.meetup;
+    expect(m.guestTravel).toBe(true);
+    expect(m.travelMode).toBe('walk');
+    await h('POST', `/api/meetups/${m.id}/share`, {});
+    await h('POST', `/api/meetups/${m.id}/location`, { lat: 1.3, lng: 103.85 });
+    expect((await h('POST', `/api/meetups/${m.id}/travel`, { mode: 'drive' })).body.meetup.myTravel).toBe('drive');
+
+    const token = m.link.split('/j/')[1];
+    const mia = browser(app);
+    const people = (await mia('GET', `/api/g/${token}`)).body.meetup.people;
+    await mia('POST', `/api/g/${token}/join`, { participantId: people.find((p: any) => p.name === 'Mia').id });
+    const before = (await mia('GET', `/api/g/${token}`)).body.meetup;
+    expect(before.guestTravel).toBe(true);
+    expect(before.travelMode).toBe('walk'); // the default until she picks
+    expect(before.travelChoices).toEqual(expect.arrayContaining(['walk', 'transit', 'cycle', 'drive']));
+    expect((await mia('POST', `/api/g/${token}/travel`, { mode: 'cycle' })).body.meetup.travelMode).toBe('cycle');
+    await mia('POST', `/api/g/${token}/location`, { lat: 1.31, lng: 103.86 });
+
+    const host = (await h('GET', `/api/meetups/${m.id}`)).body.meetup;
+    expect(host.people.find((p: any) => p.name === 'Mia')).toMatchObject({ travel: 'cycle', travelPicked: true });
+    const found = (await h('POST', `/api/meetups/${m.id}/middle`, {})).body.meetup;
+    expect(found.places[0].myMinutes).toBeGreaterThan(0);
+    expect(['drive', 'cycle']).toContain(found.places[0].longestMode);
+    expect(found.places[0]).not.toHaveProperty('trips'); // nobody else's minutes reach the host
+    expect((await mia('POST', `/api/g/${token}/travel`, { mode: 'walk' })).body.error).toBe('closed');
+
+    // Turning it off puts everyone back on the meetup's way, and clears the places found.
+    const off = (await h('PATCH', `/api/meetups/${m.id}`, { guestTravel: false })).body.meetup;
+    expect(off.status).toBe('voting');
+    expect(off.people.find((p: any) => p.name === 'Mia').travel).toBe('walk');
+    expect((await mia('POST', `/api/g/${token}/travel`, { mode: 'walk' })).body.error).toBe('not_allowed');
+  });
+});
+
 describe('a meetup with a date vote', () => {
   it('counts only people who can make the set date, and defaults them to going', async () => {
     const h = browser(app);

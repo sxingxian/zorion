@@ -7,7 +7,7 @@ import { type App, type C, Fail, body, clearStrikes, clientKey, features, guardL
 import { hmac, randomToken, sha256 } from './crypto';
 import { guestForToken, later, sendConfirmation, tellHost } from './mail';
 import { connectLink, telegramReady } from './telegram';
-import { type Loaded, load, lookupStart, summarise, tripMinutes } from './meetups';
+import { type Loaded, load, lookupStart, modeOf, summarise, tripMinutes } from './meetups';
 import { directionsUrl } from './places';
 import { mapView } from './crewmap';
 
@@ -69,6 +69,13 @@ async function noteChange(c: C, L: Loaded, p: Row, kind: string, detail: string)
 
 const maskEmail = (e: string): string => e.replace(/^(.).*(@.*)$/, '$1•••$2');
 
+/** The ways a guest may pick from: whatever the host's plan includes. */
+async function hostTravel(c: C, L: Loaded): Promise<string[]> {
+  const db = c.get('deps').db;
+  const plan = (await db.query(`select ${PLAN_SQL} as plan from users u where u.id = $1`, [L.m.host_id]))[0]?.plan ?? 'free';
+  return (await features(db, plan as 'free' | 'pro')).travel;
+}
+
 async function guestView(c: C, L: Loaded, who: Row | null, dateChange: { replies: string; at: string } | null = null) {
   const s = summarise(L);
   const host = L.people.find((p) => p.is_host)!;
@@ -86,7 +93,10 @@ async function guestView(c: C, L: Loaded, who: Row | null, dateChange: { replies
     dateMode: L.m.date_mode,
     dateIsSet: L.m.date_mode === 'fixed' || !!L.m.set_date_option,
     theme: L.m.guest_theme,
-    travelMode: L.m.travel_mode,
+    travelMode: who ? modeOf(L, who) : L.m.travel_mode,
+    defaultTravel: L.m.travel_mode,
+    guestTravel: !!L.m.guest_travel,
+    travelChoices: L.m.guest_travel ? await hostTravel(c, L) : [],
     ads: (await features(c.get('deps').db, user?.plan ?? 'free')).ads,
     ballot: L.cats,
     maxVotes: s.maxVotes,
@@ -100,7 +110,7 @@ async function guestView(c: C, L: Loaded, who: Row | null, dateChange: { replies
       myMinutes: who ? tripMinutes(L, who, p) : null, routed: !!p.routed, source: p.provider,
       // Who gave this person's own trip time: null means it's Zorion's estimate.
       routedBy: who && p.routed && L.times.some((t) => t.place_id === p.id && t.participant_id === who.id) ? p.routed_by : null,
-      ...(L.m.status === 'confirmed' ? { lat: p.lat, lng: p.lng, directions: directionsUrl({ lat: p.lat, lng: p.lng }, L.m.travel_mode) } : {}),
+      ...(L.m.status === 'confirmed' ? { lat: p.lat, lng: p.lng, directions: directionsUrl({ lat: p.lat, lng: p.lng }, who ? modeOf(L, who) : L.m.travel_mode) } : {}),
     })),
     dateChange,
     me: who && {
@@ -228,6 +238,21 @@ guest.post('/:token/location', async (c) => {
     ['delete from place_times where participant_id = $1', [p.id]], // routed from the old start, so no longer true
   ]);
   await noteChange(c, L, p, 'location', 'New starting point');
+  return respond(c, L);
+});
+
+/** When the host lets guests pick how they travel. Open until places are found. */
+guest.post('/:token/travel', async (c) => {
+  const L = await open(c);
+  const p = await me(c, L);
+  const { mode } = await body(c, schemas.travelPick);
+  if (!L.m.guest_travel) throw new Fail(409, 'not_allowed', 'The host set how everyone travels.');
+  if (!['draft', 'date_vote', 'voting'].includes(L.m.status)) throw new Fail(409, 'closed', 'Places have been found, so this is fixed now.');
+  if (!(await hostTravel(c, L)).includes(mode)) throw new Fail(422, 'invalid', 'Pick one of the ways offered.');
+  await c.get('deps').db.batch([
+    ['update participants set travel_mode = $2 where id = $1', [p.id, mode]],
+    ['delete from route_lines where participant_id = $1', [p.id]],
+  ]);
   return respond(c, L);
 });
 

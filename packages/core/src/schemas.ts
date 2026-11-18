@@ -28,6 +28,7 @@ export const createMeetup = z
     dateOptions: z.array(isoDate).max(LIMITS.dateOptionsMax).default([]),
     ballot: z.array(ballotItem).min(1).max(LIMITS.ballotMax),
     travelMode: travelMode.default('walk'),
+    guestTravel: z.boolean().default(false),
     invitees: z.array(name(LIMITS.inviteeName)).max(60).default([]),
   })
   .refine((m) => (m.startsAt ? m.dateOptions.length === 0 : m.dateOptions.length >= 2), {
@@ -40,7 +41,9 @@ export const updateMeetup = z.object({
   clearReplies: z.boolean().default(false),
   guestTheme: guestTheme.optional(),
   travelMode: travelMode.optional(),
+  guestTravel: z.boolean().optional(),
 });
+export const travelPick = z.object({ mode: travelMode });
 
 export const guestJoin = z.union([z.object({ participantId: uuid }), z.object({ name: name(LIMITS.inviteeName) })]);
 export const guestCode = z.object({ code: z.string().min(4).max(8) });

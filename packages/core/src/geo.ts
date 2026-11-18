@@ -77,14 +77,14 @@ export type KnownTime = (personId: string, placeId: string) => number | null | u
  */
 export function scorePlaces<C extends Candidate>(
   candidates: readonly C[],
-  people: ReadonlyArray<Point & { id: string }>,
+  people: ReadonlyArray<Point & { id: string; mode?: TravelMode }>,
   mode: TravelMode = 'walk',
   known?: KnownTime,
 ): RankedPlace<C>[] {
   return candidates
     .map((place) => {
       const minutes: Record<string, number> = {};
-      for (const p of people) minutes[p.id] = known?.(p.id, place.id) ?? travelMinutes(p, place, mode);
+      for (const p of people) minutes[p.id] = known?.(p.id, place.id) ?? travelMinutes(p, place, p.mode ?? mode); // each person's own way, when guests pick theirs
       const all = Object.values(minutes);
       const longest = all.length ? Math.max(...all) : 0;
       const average = all.length ? all.reduce((s, m) => s + m, 0) / all.length : 0;
@@ -96,7 +96,7 @@ export function scorePlaces<C extends Candidate>(
 /** Places closest to everyone. Returns 5 to 8 when that many exist. */
 export function rankPlaces<C extends Candidate>(
   candidates: readonly C[],
-  people: ReadonlyArray<Point & { id: string }>,
+  people: ReadonlyArray<Point & { id: string; mode?: TravelMode }>,
   mode: TravelMode = 'walk',
   shown: number = LIMITS.placesShownMax,
   known?: KnownTime,

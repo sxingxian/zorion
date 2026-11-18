@@ -10,6 +10,9 @@ import type { Row } from '@zorion/db';
 import { isRefusal, pause, take } from '@zorion/server/usage';
 import type { Deps } from './core';
 import type { Loaded } from './meetups';
+
+/** How a person travels (the same rule as modeOf in meetups.ts, kept here to avoid an import cycle). */
+const modeOf = (L: Loaded, p: { travel_mode?: unknown }): TravelMode => (L.m.guest_travel && p.travel_mode ? p.travel_mode : L.m.travel_mode) as TravelMode;
 import { inSingaporeBounds } from './onemap';
 import { ORS_PROFILE, osrmBase, routingLadder, type RoutingProvider } from './routing';
 import { GEOAPIFY_MODE } from './geoapify';
@@ -77,20 +80,23 @@ export async function crewRoutes(deps: Deps, L: Loaded, people: CrewPerson[], de
   const real = new Map(L.people.map((p) => [p.id, p]));
   const cached = await deps.db.query('select participant_id, start_key, line, source from route_lines where dest = $1 and participant_id = any($2::uuid[])', [dest.key, people.map((p) => p.id)]);
   const byId = new Map(cached.map((r) => [r.participant_id as string, r]));
-  const ladder = (await routingLadder(deps, L.m.travel_mode)).filter((p) => p !== 'google');
+  const ladders = new Map<string, RoutingProvider[]>();
+  const ladderFor = async (mode: TravelMode) => { if (!ladders.has(mode)) ladders.set(mode, (await routingLadder(deps, mode)).filter((p) => p !== 'google')); return ladders.get(mode)!; };
   const out: CrewRoute[] = [];
   let fresh = 0;
   for (const person of people) {
     const p = real.get(person.id)!;
     // Routed from the exact start only for the person themselves or someone who shares their pin.
     const from = person.kind === 'rough' ? { lat: person.lat, lng: person.lng } : { lat: Number(p.lat), lng: Number(p.lng) };
-    const startKey = `${from.lat.toFixed(5)},${from.lng.toFixed(5)}>${dest.at.lat.toFixed(5)},${dest.at.lng.toFixed(5)}`;
+    const mode = modeOf(L, p);
+    const ladder = await ladderFor(mode);
+    const startKey = `${from.lat.toFixed(5)},${from.lng.toFixed(5)}>${dest.at.lat.toFixed(5)},${dest.at.lng.toFixed(5)}:${mode}`;
     const hit = byId.get(person.id);
     let line: [number, number][] | null = hit && hit.start_key === startKey ? (hit.line as [number, number][]) : null;
     let source = hit && line ? String(hit.source) : 'straight';
     if (!line && ladder.length && fresh < MAX_NEW_ROUTES) {
       fresh++;
-      const drawn = await drawRoute(deps, ladder, from, dest.at, L.m.travel_mode);
+      const drawn = await drawRoute(deps, ladder, from, dest.at, mode);
       if (drawn) {
         ({ line, source } = drawn);
         await deps.db.query(

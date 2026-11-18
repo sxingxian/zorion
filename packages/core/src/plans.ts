@@ -21,6 +21,8 @@ export interface PlanFeatures {
   goldTheme: boolean;
   /** Gold theme for guests opening the host's link. */
   guestTheme: boolean;
+  /** The host can let each guest pick how they travel. */
+  guestTravel: boolean;
 }
 
 export interface Plans {
@@ -31,8 +33,8 @@ export interface Plans {
 }
 
 export const DEFAULT_PLANS: Plans = {
-  free: { ads: true, groupSize: 8, activeMeetups: 0, travel: ['walk'], ownCategories: false, goldTheme: false, guestTheme: false },
-  pro: { ads: false, groupSize: 30, activeMeetups: 0, travel: ['walk', 'cycle', 'transit', 'drive'], ownCategories: true, goldTheme: true, guestTheme: true },
+  free: { ads: true, groupSize: 8, activeMeetups: 0, travel: ['walk'], ownCategories: false, goldTheme: false, guestTheme: false, guestTravel: false },
+  pro: { ads: false, groupSize: 30, activeMeetups: 0, travel: ['walk', 'cycle', 'transit', 'drive'], ownCategories: true, goldTheme: true, guestTheme: true, guestTravel: true },
   price: { currency: 'sgd', monthly: 0, yearly: 0 },
 };
 
@@ -53,6 +55,7 @@ function features(raw: unknown, base: PlanFeatures): PlanFeatures {
     ownCategories: bool(r.ownCategories, base.ownCategories),
     goldTheme: bool(r.goldTheme, base.goldTheme),
     guestTheme: bool(r.guestTheme, base.guestTheme),
+    guestTravel: bool(r.guestTravel, base.guestTravel),
   };
 }
 
