@@ -13,7 +13,7 @@ const routesKey = (deps: Deps): string | undefined => deps.env.GOOGLE_ROUTES_KEY
 /**
  * Where trip times come from. The admin chooses where to start; "estimate" keeps everything inside
  * Zorion. Every routed option sends starting points and places, with no names attached, to that service.
- * - "osrm": an OSRM server on OpenStreetMap data. Free, no key. Walking and cycling.
+ * - "osrm": an OSRM server on OpenStreetMap data. Free, no key. Walking, cycling and driving.
  * - "ors": openrouteservice. Free plan with a key. Walking and cycling.
  * - "geoapify": Geoapify. Free plan with a key. Walking and cycling.
  * - "onemap": OneMap (Singapore). Free with an account. Walking, cycling and public transport.
@@ -25,13 +25,19 @@ export async function activeRouting(deps: Deps): Promise<RoutingProvider> {
 }
 
 /** Whether a provider is set up and can route this way of travelling. Only Google and OneMap have timetables. */
+/** The OSRM server for this way of travelling, without a trailing slash, or null if none is set. */
+export function osrmBase(env: Deps['env'], mode: TravelMode): string | null {
+  const url = mode === 'walk' ? env.OSRM_FOOT_URL : mode === 'cycle' ? env.OSRM_BIKE_URL : mode === 'drive' ? env.OSRM_CAR_URL : undefined;
+  return url ? url.replace(/\/+$/, '') : null;
+}
+
 export function canRoute(deps: Deps, provider: RoutingProvider, mode: TravelMode): boolean {
   if (provider === 'google') return !!routesKey(deps);
   if (provider === 'onemap') return !!(deps.env.ONEMAP_EMAIL && deps.env.ONEMAP_PASSWORD);
   if (mode === 'transit') return false;
   if (provider === 'ors') return !!deps.env.ORS_API_KEY;
   if (provider === 'geoapify') return !!deps.env.GEOAPIFY_KEY;
-  if (provider === 'osrm') return mode === 'walk' ? !!deps.env.OSRM_FOOT_URL : !!deps.env.OSRM_BIKE_URL;
+  if (provider === 'osrm') return !!osrmBase(deps.env, mode);
   return false;
 }
 
@@ -88,7 +94,7 @@ const lngLat = (p: Point): string => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`;
  * pass through a shared gate; a call that would break the limit is skipped and the estimate is used.
  */
 async function osrmMatrix(deps: Deps, origins: readonly Point[], destinations: readonly Point[], mode: TravelMode): Promise<(number | null)[][]> {
-  const base = (mode === 'walk' ? deps.env.OSRM_FOOT_URL : deps.env.OSRM_BIKE_URL)!.replace(/\/+$/, '');
+  const base = osrmBase(deps.env, mode)!;
   if (new URL(base).hostname.endsWith('openstreetmap.de')) {
     const ok = await deps.db.query(
       `insert into throttles (key, count, window_start) values ('osrm-gate', 1, now())
@@ -109,7 +115,7 @@ async function osrmMatrix(deps: Deps, origins: readonly Point[], destinations: r
   return data.durations.map((row) => destinations.map((_, d) => toMinutes(Array.isArray(row) ? row[d] : null)));
 }
 
-const ORS_PROFILE: Record<TravelMode, string> = { walk: 'foot-walking', cycle: 'cycling-regular', transit: '' };
+export const ORS_PROFILE: Record<TravelMode, string> = { walk: 'foot-walking', cycle: 'cycling-regular', transit: '', drive: 'driving-car' };
 
 /** openrouteservice's matrix service. One request covers a whole meetup: at most 30 people by 10 places. */
 async function orsMatrix(deps: Deps, origins: readonly Point[], destinations: readonly Point[], mode: TravelMode): Promise<(number | null)[][]> {
@@ -133,7 +139,7 @@ async function orsMatrix(deps: Deps, origins: readonly Point[], destinations: re
   return data.durations.map((row) => destinations.map((_, d) => toMinutes(Array.isArray(row) ? row[d] : null)));
 }
 
-const GOOGLE_MODE: Record<TravelMode, string> = { walk: 'WALK', cycle: 'BICYCLE', transit: 'TRANSIT' };
+const GOOGLE_MODE: Record<TravelMode, string> = { walk: 'WALK', cycle: 'BICYCLE', transit: 'TRANSIT', drive: 'DRIVE' };
 const waypoint = (p: Point) => ({ waypoint: { location: { latLng: { latitude: p.lat, longitude: p.lng } } } });
 
 /** Google's Routes API. */

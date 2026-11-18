@@ -3,14 +3,19 @@ import { LIMITS, OWN_ICONS, halfRoundedUp } from '@zorion/core';
 import { CrewMap, ring } from './map';
 import { Credits } from './sources';
 import { planText, sharePlan } from './share';
+import { DateTimeField, DateVotePicker } from './datepick';
 import { StartCard } from './start';
 import { ApiError, Link, type Me, api, deviceZone, fromLocalInput, navigate, openPro, toLocalInput, useAction, useInstall, when } from './lib';
-import { Actions, Btn, Check, Chevron, Chip, Cross, Facts, Field, Header, Icon, Loading, Mascot, Note, Oops, Person, Pick, Plus, Remove, Seg, AdSlot, Sponsored, Switch, Tally, Toast, copyText, hostSteps } from './ui';
+import { Actions, Btn, Check, Chevron, Chip, Cross, Facts, Field, Header, Icon, Loading, Mascot, Note, Oops, Person, Pick, Pig, Plus, Remove, Seg, AdSlot, Sponsored, Switch, Tally, Toast, copyText, hostSteps } from './ui';
 import { MeetupMap } from './meetupmap';
 
 type M = Record<string, any>;
 const STATUS: Record<string, string> = { draft: 'Setting up', date_vote: 'Date vote', voting: 'Food vote', places: 'Picking places', place_vote: 'Place vote', confirmed: 'Confirmed', ended: 'Done' };
 /** Where a meetup is in the host's steps: Invite, (Date), Food, Place, Confirmed. */
+type TravelMode = 'walk' | 'transit' | 'cycle' | 'drive';
+/** Walk, Transit, Cycle, Car: the ones the host's plan doesn't include open the Pro sheet. */
+const travelOptions = (allowed: string[]) => ([['walk', 'Walk'], ['transit', 'Transit'], ['cycle', 'Cycle'], ['drive', 'Car']] as Array<[TravelMode, string]>).map(([value, label]) => ({ value, label, locked: value !== 'walk' && !allowed.includes(value) }));
+
 export function hostStep(m: M): { names: string[]; current: number } {
   const names = hostSteps(m.dateMode === 'vote');
   const at = { draft: 'Invite', date_vote: 'Date', voting: 'Food', places: 'Place', place_vote: 'Place', confirmed: 'Confirmed', ended: 'Confirmed' }[m.status as string] ?? 'Invite';
@@ -70,13 +75,13 @@ export function Create({ me }: { me: Me }) {
   const [dateVote, setDateVote] = useState(false);
   const [start, setStart] = useState(() => { const d = new Date(); d.setHours(20, 0, 0, 0); return toLocalInput(d); });
   const [options, setOptions] = useState<string[]>([]);
-  const [draft, setDraft] = useState('');
+  const [picking, setPicking] = useState(false);
   const [cats, setCats] = useState<M[]>([]);
   const [ownAllowed, setOwnAllowed] = useState(false);
   const [picked, setPicked] = useState<string[]>([]);
   const [own, setOwn] = useState<Own[]>([]);
   const [ownDraft, setOwnDraft] = useState<Own>({ name: '', icon: 'hotpot', save: true });
-  const [mode, setMode] = useState<'walk' | 'transit' | 'cycle'>('walk');
+  const [mode, setMode] = useState<TravelMode>('walk');
   const [people, setPeople] = useState<string[]>([]);
   const [person, setPerson] = useState('');
   const [run, busy, error] = useAction();
@@ -107,8 +112,8 @@ export function Create({ me }: { me: Me }) {
         <main className="screen">
           <div className="row between" style={{ alignItems: 'flex-start' }}><p className="small" style={{ fontSize: 14 }}>Guests tick the ones they can make.</p><Chip>{options.length} of {LIMITS.dateOptionsMax}</Chip></div>
           <div className="stack">{options.map((o) => <div key={o} className="pick rise"><span className="grow"><strong>{when(fromLocalInput(o), deviceZone())}</strong></span><Remove label="Remove this date" onClick={() => setOptions(options.filter((x) => x !== o))} /></div>)}</div>
-          <Field label="Date and time" type="datetime-local" value={draft} onChange={setDraft} />
-          <Btn kind="second" disabled={!draft || options.includes(draft) || options.length >= LIMITS.dateOptionsMax} onClick={() => { setOptions([...options, draft].sort()); setDraft(''); }}>Add date</Btn>
+          <button type="button" className="dash" onClick={() => setPicking(true)}><Plus />{options.length ? 'Change dates' : 'Pick dates'}</button>
+          <DateVotePicker open={picking} values={options} onClose={() => setPicking(false)} onDone={(v) => { setOptions([...v].sort()); setPicking(false); }} />
           <Actions>
             <Btn disabled={options.length < 2} onClick={() => { setDateVote(true); setStep('details'); }}>Use {options.length || ''} dates</Btn>
             <Btn kind="second" onClick={() => { setDateVote(false); setStep('details'); }}>One date</Btn>
@@ -161,7 +166,7 @@ export function Create({ me }: { me: Me }) {
       <Header title="New meetup" back="/" />
       <main className="screen" style={{ gap: 14 }}>
         <Field label="Name" value={name} max={LIMITS.meetupName} placeholder="Midnight poetry party" onChange={setName} />
-        {dateVote ? <Note ok>Voting on {options.length} dates</Note> : <Field label="Date and time" type="datetime-local" value={start} onChange={setStart} />}
+        {dateVote ? <Note ok>Voting on {options.length} dates</Note> : <DateTimeField label="Date and time" value={start} onChange={setStart} />}
         <button className="pick" style={{ minHeight: 44, fontSize: 14, fontWeight: 700 }} onClick={() => setStep('dates')}><span className="grow">{dateVote ? 'Change dates' : 'Guests vote on the date'}</span><Chevron /></button>
         <div className="stack">
           <div className="row between"><span className="label">Food options</span><Chip>{total} of {LIMITS.ballotMax}</Chip></div>
@@ -172,7 +177,7 @@ export function Create({ me }: { me: Me }) {
           {ownAllowed ? <button className="dash" onClick={() => setStep('own')}><Plus />Add your own</button> : <button className="dash" onClick={openPro}><Plus />Add your own <Chip kind="pro">Pro</Chip></button>}
           <p className="small">{total > 1 ? `Each guest picks up to ${halfRoundedUp(total)}.` : 'One option, so no vote.'}</p>
         </div>
-        <div className="stack"><span className="label">Getting there</span><Seg value={mode} onChange={setMode} options={[{ value: 'walk', label: 'Walk' }, { value: 'transit', label: 'Transit', locked: !me.features.travel.includes('transit') }, { value: 'cycle', label: 'Cycle', locked: !me.features.travel.includes('cycle') }]} /></div>
+        <div className="stack"><span className="label">Getting there</span><Seg value={mode} onChange={setMode} options={travelOptions(me.features.travel)} /></div>
         <Actions><Btn disabled={!ready} onClick={() => setStep('people')}>Next</Btn></Actions>
       </main>
     </>
@@ -211,9 +216,12 @@ export function HostPane({ m }: { m: M }) {
   );
 }
 
+/** A toast that should survive the screen changing (the page is keyed by status, so it remounts). */
+let carryToast: string | null = null;
+
 export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; sub?: string; pid?: string; m: M; setM: (m: M) => void }) {
   const [run, busy, error, clear] = useAction();
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<string | null>(() => { const t = carryToast; carryToast = null; return t; });
   const [step, setStep] = useState<string>('');
   const [keys, setKeys] = useState<string[]>(m.myCategories);
   const [theme, setTheme] = useState<'pink' | 'gold'>(me.features.guestTheme && me.theme === 'gold' ? 'gold' : 'pink');
@@ -225,6 +233,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
   const tz = m.timeZone;
   const sched = when(m.startsAt, tz);
   const hosting = sched;
+  const editLink = <Link to={`${base}/edit`} className="sq" aria-label="Edit meetup"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z M13.5 6.5l4 4" /></svg></Link>;
   const linkCard = (
     <div className="card row" style={{ padding: '10px 12px' }}>
       <div className="grow stack" style={{ gap: 0 }}><strong style={{ fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.link.replace(/^https?:\/\//, '')}</strong><span className="small">Guests join here</span></div>
@@ -237,7 +246,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
   };
 
   // ----- sub-pages -----
-  if (sub === 'edit') return <EditMeetup m={m} base={base} call={call} busy={busy} error={error} pro={me.features.guestTheme} />;
+  if (sub === 'edit') return <EditMeetup m={m} base={base} call={call} busy={busy} error={error} pro={me.features.guestTheme} features={me.features} />;
   if (sub === 'delete') return <DeleteMeetup m={m} base={base} run={run} busy={busy} error={error} id={id} />;
   if (sub === 'changes') return <Changes m={m} id={id} base={base} call={call} busy={busy} />;
   if (sub === 'person') {
@@ -265,7 +274,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
       const flip = (k: string) => setKeys((cur) => (cur.includes(k) ? cur.filter((x) => x !== k) : cur.length < m.maxVotes ? [...cur, k] : cur));
       return (
         <>
-          <Header title={m.name} sub="You vote first" back="/" steps={hostStep(m)} />
+          <Header title={m.name} sub="You vote first" back="/" steps={hostStep(m)} right={editLink} />
           <main className="screen" style={{ gap: 10 }}>
             <div className="row between" style={{ alignItems: 'flex-end' }}><div className="stack" style={{ gap: 2 }}><h2 className="display h1">Your vote</h2><p className="small" style={{ fontSize: 14 }}>Pick up to {m.maxVotes}.</p></div><Chip>{keys.length} of {m.maxVotes}</Chip></div>
             <div className="stack">{m.ballot.map((b: M, i: number) => <Pick key={b.key} delay={60 + i * 45} on={keys.includes(b.key)} onClick={() => flip(b.key)} lead={<Icon name={b.icon} size={30} />} title={b.name} meta={b.own ? 'Yours' : undefined} />)}</div>
@@ -278,15 +287,36 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
     const pro = me.features.guestTheme;
     return (
       <>
-        <Header title={m.name} sub="Ready to share" onBack={m.maxVotes > 0 ? () => setStep('vote') : undefined} back={m.maxVotes > 0 ? undefined : '/'} steps={hostStep(m)} />
+        <Header title={m.name} sub="Ready to share" onBack={m.maxVotes > 0 ? () => setStep('vote') : undefined} back={m.maxVotes > 0 ? undefined : '/'} steps={hostStep(m)} right={editLink} />
         <main className="screen">
-          <h2 className="display h1">Share the link</h2>
-          <p className="small" style={{ fontSize: 14 }}>Guests reply, vote and add their start.</p>
+          <div className="stack" style={{ gap: 4 }}>
+            <h2 className="display h1">Share the link</h2>
+            <p className="small" style={{ fontSize: 14 }}>Guests reply, vote and add their start.</p>
+          </div>
+          <div className="card invite">
+            <div className="row" style={{ gap: 12, alignItems: 'center' }}>
+              <Pig avatar={me.avatar} size={48} motion="none" />
+              <div className="grow stack" style={{ gap: 0, minWidth: 0 }}>
+                <span className="small">{me.display_name} invited you to</span>
+                <strong className="clip" style={{ fontSize: 18 }}>{m.name}</strong>
+                <span className="small">{m.startsAt ? when(m.startsAt, m.timeZone) : 'Date to vote on'}</span>
+              </div>
+            </div>
+            <div className="linkrow">
+              <span className="clip">{m.link.replace(/^https?:\/\//, '')}</span>
+              <button type="button" className="btn sm second" onClick={async () => { const copied = await copyText(m.link); carryToast = copied ? 'Link copied' : m.link; if (!(await call('/share', { guestTheme: pro ? theme : 'pink' }))) carryToast = null; }}>Copy</button>
+            </div>
+          </div>
           {pro && (
-            <div className="group"><span className="label">Guest theme</span>
+            <div className="stack" style={{ gap: 8 }} role="radiogroup" aria-label="Guest theme">
+              <span className="label">Guest theme</span>
               <div className="grid2">
-                <button className="theme-tile" aria-pressed={theme === 'pink'} onClick={() => setTheme('pink')}><span className="bar" style={{ background: 'var(--pink)' }} /><strong style={{ fontWeight: 800 }}>Pink</strong></button>
-                <button className="theme-tile" aria-pressed={theme === 'gold'} onClick={() => setTheme('gold')}><span className="bar" style={{ background: 'var(--gold)' }} /><strong style={{ fontWeight: 800 }}>Gold</strong></button>
+                {(['pink', 'gold'] as const).map((t) => (
+                  <button key={t} type="button" role="radio" aria-checked={theme === t} className="themecard" data-theme={t} onClick={() => setTheme(t)}>
+                    <span className="mini" aria-hidden="true"><span className="l1" /><span className="l2" /><span className="pill">Reply</span></span>
+                    <span className="row between" style={{ width: '100%' }}><b>{t === 'pink' ? 'Pink' : 'Gold'}</b><span className="radio">{theme === t && <Check size={14} />}</span></span>
+                  </button>
+                ))}
               </div>
             </div>
           )}
@@ -327,7 +357,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
     }
     return (
       <>
-        <Header title={m.name} sub="Voting" back="/" steps={hostStep(m)} />
+        <Header title={m.name} sub="Voting" back="/" steps={hostStep(m)} right={editLink} />
         <main className="screen" style={{ gap: 10 }}>
           {linkCard}
           <div className="card stack" style={{ gap: 10 }}><div className="row between"><strong style={{ fontSize: 14 }}>Dates</strong><Chip>{m.dateAnswered} of {m.people.length} answered</Chip></div><Tally rows={m.dates.map((d: M) => ({ label: when(d.startsAt, tz).split(',')[0]!, votes: d.votes }))} total={m.people.length} /></div>
@@ -369,7 +399,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
     }
     return (
       <>
-        <Header title={m.name} sub={hosting} back="/" steps={hostStep(m)} />
+        <Header title={m.name} sub={hosting} back="/" steps={hostStep(m)} right={editLink} />
         <main className="screen" style={{ gap: 10 }}>
           {linkCard}
           <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}><Chip kind="sel">{m.counts.going} going</Chip><Chip kind="plain">{m.counts.maybe} maybe</Chip><Chip kind="plain">{m.counts.noReply} no reply</Chip></div>
@@ -415,7 +445,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
     }
     return (
       <>
-        <Header title={m.name} sub={catName(m, m.winner)} back="/" steps={hostStep(m)} />
+        <Header title={m.name} sub={catName(m, m.winner)} onBack={() => call('/back')} steps={hostStep(m)} right={editLink} />
         <main className="screen" style={{ gap: 10 }}>
           <div className="row between" style={{ alignItems: 'flex-end' }}><div className="stack" style={{ gap: 2 }}><h2 className="display h1">Pick places</h2><p className="small">{sel.length === 1 ? 'One place: no vote needed.' : `1 to lock it in, up to ${m.maxShortlist} for a vote.`}</p></div><Chip>{sel.length} of {m.maxShortlist}</Chip></div>
           <Facts rows={[['Longest trip', `${longest} min`]]} />
@@ -438,7 +468,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
     const sel = short.some((p: M) => p.id === pick) ? pick : tie ? '' : short[0].id;
     return (
       <>
-        <Header title={m.name} sub="Final vote" back="/" steps={hostStep(m)} />
+        <Header title={m.name} sub="Final vote" back="/" steps={hostStep(m)} right={editLink} />
         <main className="screen">
           <div className="row between" style={{ alignItems: 'flex-end' }}><div className="stack" style={{ gap: 2 }}><h2 className="display h1">Final vote</h2></div><Chip>{voted} of {m.people.filter((p: M) => p.rsvp !== 'no').length} voted</Chip></div>
           {linkCard}
@@ -463,7 +493,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
   };
   return (
     <>
-      <Header title={m.name} sub={m.status === 'ended' ? 'Ended' : 'Confirmed'} back="/" steps={hostStep(m)} />
+      <Header title={m.name} sub={m.status === 'ended' ? 'Ended' : 'Confirmed'} back="/" steps={hostStep(m)} right={editLink} />
       <main className="screen">
         <div className="row" style={{ gap: 14 }}><Mascot size={64} bob /><h2 className="display h1">It's on</h2></div>
         <Facts rows={[['When', sched], ['Food', m.winner ? catName(m, m.winner) : '—'], ['Place', place ? `${place.name}${place.address ? ` · ${place.address}` : ''}` : '—'], ['Coming', `${m.counts.going} going`]]} />
@@ -477,25 +507,34 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
   );
 }
 
-function EditMeetup({ m, base, call, busy, error, pro }: { m: M; base: string; call: (path: string, body?: unknown, method?: 'POST' | 'PATCH') => Promise<boolean>; busy: boolean; error: string | null; pro: boolean }) {
+function EditMeetup({ m, base, call, busy, error, pro, features }: { m: M; base: string; call: (path: string, body?: unknown, method?: 'POST' | 'PATCH') => Promise<boolean>; busy: boolean; error: string | null; pro: boolean; features: { travel: string[] } }) {
   const [name, setName] = useState<string>(m.name);
   const [start, setStart] = useState(m.startsAt ? toLocalInput(new Date(m.startsAt)) : '');
   const [clear, setClear] = useState(false);
   const [theme, setTheme] = useState<'pink' | 'gold'>(m.guestTheme);
+  const [mode, setMode] = useState<TravelMode>(m.travelMode);
+  const modeOpen = ['draft', 'date_vote', 'voting', 'places'].includes(m.status);
   const iso = fromLocalInput(start);
   const dateChanged = !!iso && !!m.startsAt && new Date(iso).getTime() !== new Date(m.startsAt).getTime();
-  const save = async () => (await call('', { ...(name.trim() !== m.name ? { name } : {}), ...(dateChanged ? { startsAt: iso, clearReplies: clear } : {}), ...(theme !== m.guestTheme ? { guestTheme: theme } : {}) }, 'PATCH')) && navigate(base);
+  const save = async () => (await call('', { ...(name.trim() !== m.name ? { name } : {}), ...(dateChanged ? { startsAt: iso, clearReplies: clear } : {}), ...(theme !== m.guestTheme ? { guestTheme: theme } : {}), ...(mode !== m.travelMode ? { travelMode: mode } : {}) }, 'PATCH')) && navigate(base);
   return (
     <>
       <Header title="Edit meetup" sub={m.name} back={base} />
       <main className="screen" style={{ gap: 14 }}>
         <Field label="Meetup name" value={name} max={LIMITS.meetupName} onChange={setName} />
-        {m.startsAt && <Field label="Date and time" type="datetime-local" value={start} onChange={setStart} />}
+        {m.startsAt && <DateTimeField label="Date and time" value={start} onChange={setStart} />}
         {dateChanged && (
           <>
             <Switch on={clear} onChange={setClear} title="Ask everyone to reply again"  />
             {clear ? <Note>Everyone's reply will be cleared.</Note> : <Note ok>Replies are kept: {m.counts.going} going.</Note>}
           </>
+        )}
+        {modeOpen && (
+          <div className="stack">
+            <span className="label">Getting there</span>
+            <Seg value={mode} onChange={setMode} options={travelOptions(features.travel)} />
+            {mode !== m.travelMode && m.status === 'places' && <Note>The places found are cleared. Find places again after saving.</Note>}
+          </div>
         )}
         {pro && <div className="stack"><span className="label">Guest theme</span><Seg value={theme} onChange={setTheme} options={[{ value: 'pink', label: 'Pink' }, { value: 'gold', label: 'Gold' }]} /></div>}
         <Oops>{error}</Oops>

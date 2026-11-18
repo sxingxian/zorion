@@ -50,6 +50,12 @@ test('fixed date: from a new meetup to "it is on", with a typed start and no coo
   await expect(page.getByText('Places: OpenStreetMap · Trip times: estimated from distance')).toBeVisible();
   await expect(page.locator('button.pick')).toHaveCount(8);
 
+  // Found places by mistake: Back reopens the food vote with the votes kept, then find them again.
+  await page.locator('.head').getByRole('button', { name: 'Back' }).click();
+  await expect(page.getByRole('button', { name: 'Find places' }).locator('visible=true')).toBeEnabled();
+  await tap(page, 'Find places');
+  await expect(page.getByRole('heading', { name: 'Pick places' })).toBeVisible();
+
   // Two places means a final vote; the host votes first.
   await tap(page, 'Star Table');
   await tap(page, 'Fair Middle');
@@ -159,15 +165,59 @@ test('guest code: a new browser needs only the code, and three wrong tries pause
   await expect(stranger.getByText('Too many wrong tries. Try again in 10 minutes.')).toBeVisible();
 });
 
+test('date and time picker: quick pick, a time slot and a nudge; the share screen; editing the way to get there', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await signIn(page, 'host-picker@example.com');
+  await tap(page, 'New meetup');
+  await page.getByPlaceholder('Midnight poetry party').fill('Picker check');
+  await page.locator('.dtfield').click();
+  const sheet = page.getByRole('dialog', { name: 'Date and time' });
+  await sheet.getByRole('button', { name: /^Tomorrow/ }).click(); // moves on to the time on a phone
+  await sheet.getByRole('radio', { name: 'Evening' }).click();
+  await sheet.getByRole('button', { name: '7:00 PM', exact: true }).click();
+  await sheet.getByRole('button', { name: '15 minutes later' }).click();
+  await expect(sheet.getByText(/· 7:15 PM$/)).toBeVisible();
+  await expectRoomBetween(page, 'the date and time picker');
+  await sheet.getByRole('button', { name: 'Set', exact: true }).click();
+  await expect(page.locator('.dtfield')).toContainText('7:15 PM');
+  await expect(page.getByText('Tomorrow', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Car\s*Pro$/ })).toBeVisible(); // Car comes with Pro
+  await press(page, 'Next');
+  await press(page, 'Create');
+  await tap(page, 'Pizza');
+  await tap(page, 'Ramen');
+  await press(page, 'Vote');
+  await expect(page.getByText('invited you to')).toBeVisible();
+  await expect(page.getByText('Picker check').last()).toBeVisible();
+  await expectRoomBetween(page, 'the share screen');
+  await press(page, 'Copy');
+  await expect(page.getByText('Link copied')).toBeVisible(); // copying sends the link out, like Share
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/\/j\/[A-Za-z0-9_-]+$/);
+  // Editing is open before the plan is set; the way to get there is offered there.
+  await page.getByRole('link', { name: 'Edit meetup' }).first().click();
+  await expect(page.getByText('Getting there')).toBeVisible();
+  await expect(page.locator('.dtfield')).toContainText('7:15 PM');
+});
+
 test('date vote: guests tick dates, the host sets one, and whoever picked it starts as going', async ({ page, browser }) => {
   await signIn(page, 'host-dates@example.com');
   await tap(page, 'New meetup');
   await page.getByPlaceholder('Midnight poetry party').fill('Midnight poetry party');
   await tap(page, 'Guests vote on the date');
-  for (const d of ['2027-01-15T19:00', '2027-01-16T19:00']) {
-    await page.locator('input[type=datetime-local]').fill(d);
-    await press(page, 'Add date');
-  }
+  await press(page, 'Pick dates');
+  const sheet = page.getByRole('dialog', { name: 'Dates to vote on' });
+  while (!(await sheet.getByText('January 2027').isVisible())) await sheet.getByRole('button', { name: 'Next month' }).click();
+  await sheet.getByRole('button', { name: /^Friday 15 January/ }).click();
+  await sheet.getByRole('button', { name: /^Saturday 16 January/ }).click();
+  await expect(sheet.getByText('2 of 5 dates')).toBeVisible();
+  await sheet.getByRole('button', { name: 'Change time for Sat 16 Jan' }).click();
+  await sheet.getByRole('radio', { name: 'Afternoon' }).click();
+  await sheet.getByRole('button', { name: '1:00 PM', exact: true }).click();
+  await sheet.getByRole('button', { name: 'Done' }).click();
+  await expect(sheet.getByRole('button', { name: 'Change time for Sat 16 Jan' })).toContainText('1:00 PM');
+  await expectRoomBetween(page, 'the date vote picker');
+  await sheet.getByRole('button', { name: 'Use 2 dates' }).click();
+  await expect(sheet).toHaveCount(0);
   await tap(page, 'Use 2 dates');
   await press(page, 'Next');
   for (const name of ['Mia', 'Sam']) {

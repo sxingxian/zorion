@@ -11,7 +11,8 @@ import { isRefusal, pause, take } from '@zorion/server/usage';
 import type { Deps } from './core';
 import type { Loaded } from './meetups';
 import { inSingaporeBounds } from './onemap';
-import { routingLadder, type RoutingProvider } from './routing';
+import { ORS_PROFILE, osrmBase, routingLadder, type RoutingProvider } from './routing';
+import { GEOAPIFY_MODE } from './geoapify';
 
 export const ROUGH_RADIUS_M = 500;
 const MIN_FOR_MIDDLE = 3;
@@ -132,7 +133,7 @@ async function routeLine(deps: Deps, provider: RoutingProvider, from: Point, to:
   const timeout = AbortSignal.timeout(8000);
   if (provider === 'osrm') {
     if (mode === 'transit') return null;
-    const base = (mode === 'walk' ? env.OSRM_FOOT_URL : env.OSRM_BIKE_URL)?.replace(/\/+$/, '');
+    const base = osrmBase(env, mode);
     if (!base) return null;
     if (new URL(base).hostname.endsWith('openstreetmap.de')) {
       const ok = await deps.db.query(`insert into throttles (key, count, window_start) values ('osrm-gate', 1, now()) on conflict (key) do update set window_start = now() where throttles.window_start < now() - interval '1 second' returning key`);
@@ -146,7 +147,7 @@ async function routeLine(deps: Deps, provider: RoutingProvider, from: Point, to:
   if (provider === 'ors') {
     if (mode === 'transit' || !env.ORS_API_KEY) return null;
     if (!(await take(deps.db, 'ors_directions', 1, deps.now()))) return null;
-    const res = await deps.fetch(`https://api.openrouteservice.org/v2/directions/${mode === 'walk' ? 'foot-walking' : 'cycling-regular'}/geojson`, {
+    const res = await deps.fetch(`https://api.openrouteservice.org/v2/directions/${ORS_PROFILE[mode]}/geojson`, {
       method: 'POST', headers: { authorization: env.ORS_API_KEY, 'content-type': 'application/json' }, signal: timeout,
       body: JSON.stringify({ coordinates: [[from.lng, from.lat], [to.lng, to.lat]] }),
     });
@@ -157,7 +158,7 @@ async function routeLine(deps: Deps, provider: RoutingProvider, from: Point, to:
   if (provider === 'geoapify') {
     if (mode === 'transit' || !env.GEOAPIFY_KEY) return null;
     if (!(await take(deps.db, 'geoapify', 1, deps.now()))) return null;
-    const res = await deps.fetch(`https://api.geoapify.com/v1/routing?waypoints=${from.lat},${from.lng}|${to.lat},${to.lng}&mode=${mode === 'walk' ? 'walk' : 'bicycle'}&apiKey=${encodeURIComponent(env.GEOAPIFY_KEY)}`, { signal: timeout });
+    const res = await deps.fetch(`https://api.geoapify.com/v1/routing?waypoints=${from.lat},${from.lng}|${to.lat},${to.lng}&mode=${GEOAPIFY_MODE[mode]}&apiKey=${encodeURIComponent(env.GEOAPIFY_KEY)}`, { signal: timeout });
     if (!res.ok) { if (isRefusal(res.status)) await pause(deps.db, 'geoapify', deps.now()); return null; }
     const data = (await res.json()) as { features?: Array<{ geometry?: { type?: string; coordinates?: unknown } }> };
     const g = data.features?.[0]?.geometry;

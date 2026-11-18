@@ -23,7 +23,8 @@
     // Free routed trip times (Admin > Categories & rules > OpenStreetMap routing). These are the public servers
     // run by FOSSGIS: one request a second, no guarantee of availability. Point them at your own OSRM for real traffic.
     "OSRM_FOOT_URL": "https://routing.openstreetmap.de/routed-foot",
-    "OSRM_BIKE_URL": "https://routing.openstreetmap.de/routed-bike"
+    "OSRM_BIKE_URL": "https://routing.openstreetmap.de/routed-bike",
+    "OSRM_CAR_URL": "https://routing.openstreetmap.de/routed-car"
   }
   // Secrets (set with `wrangler secret put`): DATABASE_URL, PEPPER, TOTP_KEY, RESEND_API_KEY, EMAIL_FROM,
   // GOOGLE_PLACES_KEY, STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_MONTHLY, STRIPE_PRICE_YEARLY

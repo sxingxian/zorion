@@ -25,7 +25,7 @@ export async function plans(c: C) {
 }
 const featureSchema = z.object({
   ads: z.boolean(), groupSize: z.number().int().min(2).max(200), activeMeetups: z.number().int().min(0).max(100),
-  travel: z.array(z.enum(TRAVEL_MODES as [string, ...string[]])).max(3), ownCategories: z.boolean(), goldTheme: z.boolean(), guestTheme: z.boolean(),
+  travel: z.array(z.enum(TRAVEL_MODES as [string, ...string[]])).max(4), ownCategories: z.boolean(), goldTheme: z.boolean(), guestTheme: z.boolean(),
 });
 config.get('/plans', async (c) => { need(c); return c.json({ plans: await plans(c), defaults: DEFAULT_PLANS }); });
 config.put('/plans', async (c) => {

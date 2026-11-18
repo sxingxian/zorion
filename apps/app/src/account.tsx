@@ -243,7 +243,10 @@ function benefits(plans: Plans): string[] {
   if (pro.groupSize > free.groupSize) out.push(`Groups of up to ${pro.groupSize} (Free: ${free.groupSize})`);
   if (free.activeMeetups > 0 && (pro.activeMeetups === 0 || pro.activeMeetups > free.activeMeetups)) out.push(pro.activeMeetups === 0 ? 'Any number of meetups at a time' : `${pro.activeMeetups} meetups at a time`);
   const extra = pro.travel.filter((m) => !free.travel.includes(m));
-  if (extra.length) out.push(`${extra.map((m, i) => (i ? TRAVEL_LABEL[m].toLowerCase() : TRAVEL_LABEL[m])).join(' and ')} times`);
+  if (extra.length) {
+    const words = extra.map((m, i) => (i ? TRAVEL_LABEL[m].toLowerCase() : TRAVEL_LABEL[m]));
+    out.push(`${words.length > 1 ? `${words.slice(0, -1).join(', ')} and ${words.at(-1)}` : words[0]} times`);
+  }
   if (pro.ownCategories && !free.ownCategories) out.push('Your own food options');
   if (pro.goldTheme && !free.goldTheme) out.push(pro.guestTheme && !free.guestTheme ? 'Gold theme for you and your guests' : 'Gold theme');
   else if (pro.guestTheme && !free.guestTheme) out.push('Gold theme for your guests');

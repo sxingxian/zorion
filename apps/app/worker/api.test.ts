@@ -276,6 +276,40 @@ describe('a fixed-date meetup, start to finish', () => {
   });
 });
 
+describe('going back and the way to get there', () => {
+  it('lets the host go back from the places to the food vote, and change how everyone travels', async () => {
+    const db = deps.db!;
+    const b = browser(app);
+    await signIn(b, 'back@example.com');
+    const m = (await b('POST', '/api/meetups', { name: 'Undo it', timeZone: 'UTC', startsAt: '2026-11-20T12:00:00.000Z', ballot: [{ key: 'pizza' }], invitees: [] })).body.meetup;
+    expect(m.travelMode).toBe('walk');
+    await b('POST', `/api/meetups/${m.id}/share`, {});
+    await b('POST', `/api/meetups/${m.id}/location`, { lat: 1.3, lng: 103.85 });
+    expect((await b('POST', `/api/meetups/${m.id}/back`, {})).body.error).toBeTruthy(); // nothing to go back from yet
+    const found = (await b('POST', `/api/meetups/${m.id}/middle`, {})).body.meetup;
+    expect(found.status).toBe('places');
+    expect(found.places.length).toBeGreaterThan(0);
+    const back = (await b('POST', `/api/meetups/${m.id}/back`, {})).body.meetup;
+    expect(back.status).toBe('voting');
+    expect(back.places).toEqual([]);
+    expect(back.winner).toBeNull();
+
+    // Car comes with Pro, on the server as well as on screen.
+    expect((await b('PATCH', `/api/meetups/${m.id}`, { travelMode: 'drive' })).body.error).toBe('upgrade');
+    await db.query("update users set pro_grant_until = 'infinity' where id = (select id from users where email = 'back@example.com')");
+    await b('POST', `/api/meetups/${m.id}/middle`, {});
+    const driving = (await b('PATCH', `/api/meetups/${m.id}`, { travelMode: 'drive' })).body.meetup;
+    expect(driving.travelMode).toBe('drive');
+    expect(driving.status).toBe('voting'); // the places were found for walking, so they are cleared
+    expect(driving.places).toEqual([]);
+    const again = (await b('POST', `/api/meetups/${m.id}/middle`, {})).body.meetup;
+    const done = (await b('POST', `/api/meetups/${m.id}/shortlist`, { ids: [again.places[0].id] })).body.meetup;
+    expect(done.status).toBe('confirmed');
+    expect((await b('PATCH', `/api/meetups/${m.id}`, { travelMode: 'walk' })).body.error).toBeTruthy(); // fixed once confirmed
+    expect((await b('POST', '/api/meetups', { name: 'By car', timeZone: 'UTC', startsAt: '2026-11-21T12:00:00.000Z', ballot: [{ key: 'pizza' }], invitees: [], travelMode: 'drive' })).body.meetup.travelMode).toBe('drive');
+  });
+});
+
 describe('a meetup with a date vote', () => {
   it('counts only people who can make the set date, and defaults them to going', async () => {
     const h = browser(app);

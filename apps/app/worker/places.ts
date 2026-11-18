@@ -130,7 +130,7 @@ async function widen(deps: Deps, provider: Provider, center: Point, cat: Categor
 }
 
 /** Deep link that opens directions in the guest's own maps app. */
-export function directionsUrl(to: Point, mode: 'walk' | 'transit' | 'cycle'): string {
-  const travel = mode === 'walk' ? 'walking' : mode === 'cycle' ? 'bicycling' : 'transit';
+export function directionsUrl(to: Point, mode: 'walk' | 'transit' | 'cycle' | 'drive'): string {
+  const travel = mode === 'walk' ? 'walking' : mode === 'cycle' ? 'bicycling' : mode === 'drive' ? 'driving' : 'transit';
   return `https://www.google.com/maps/dir/?api=1&destination=${to.lat.toFixed(6)},${to.lng.toFixed(6)}&travelmode=${travel}`;
 }
