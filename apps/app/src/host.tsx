@@ -4,6 +4,7 @@ import { CrewMap, ring } from './map';
 import { Credits } from './sources';
 import { planText, sharePlan } from './share';
 import { DateTimeField, DateVotePicker } from './datepick';
+import { GuestTravelSwitch, type TravelMode, TRAVEL, travelLabel, travelOptions } from './travel';
 import { StartCard } from './start';
 import { ApiError, Link, type Me, api, useConfig, deviceZone, fromLocalInput, navigate, openPro, toLocalInput, useAction, useInstall, when } from './lib';
 import { Actions, Btn, Check, Chevron, Chip, Cross, Facts, Field, Header, Icon, Loading, Mascot, Note, Oops, Person, Pick, Pig, Plus, Remove, Seg, AdSlot, Sponsored, Switch, Tally, Toast, copyText, hostSteps } from './ui';
@@ -12,16 +13,6 @@ import { MeetupMap } from './meetupmap';
 type M = Record<string, any>;
 const STATUS: Record<string, string> = { draft: 'Setting up', date_vote: 'Date vote', voting: 'Food vote', places: 'Picking places', place_vote: 'Place vote', confirmed: 'Confirmed', ended: 'Done' };
 /** Where a meetup is in the host's steps: Invite, (Date), Food, Place, Confirmed. */
-type TravelMode = 'walk' | 'transit' | 'cycle' | 'drive';
-/**
- * Walk, Transit, Cycle, Car. A way the host's plan includes is a normal choice; one only Pro includes
- * shows a Pro tag that opens the Pro sheet; one no plan includes (the admin left it off) is hidden.
- * The meetup's current way always shows, so it can still be read and changed.
- */
-const travelOptions = (allowed: string[], pro: string[] | undefined, current: TravelMode) =>
-  ([['walk', 'Walk'], ['transit', 'Transit'], ['cycle', 'Cycle'], ['drive', 'Car']] as Array<[TravelMode, string]>)
-    .filter(([value]) => value === 'walk' || value === current || allowed.includes(value) || (pro ?? []).includes(value))
-    .map(([value, label]) => ({ value, label, locked: value !== 'walk' && value !== current && !allowed.includes(value) }));
 
 export function hostStep(m: M): { names: string[]; current: number } {
   const names = hostSteps(m.dateMode === 'vote');
@@ -89,6 +80,7 @@ export function Create({ me }: { me: Me }) {
   const [own, setOwn] = useState<Own[]>([]);
   const [ownDraft, setOwnDraft] = useState<Own>({ name: '', icon: 'hotpot', save: true });
   const [mode, setMode] = useState<TravelMode>('walk');
+  const [guestTravel, setGuestTravel] = useState(false);
   const config = useConfig();
   const [people, setPeople] = useState<string[]>([]);
   const [person, setPerson] = useState('');
@@ -108,7 +100,7 @@ export function Create({ me }: { me: Me }) {
   const submit = () => run(async () => {
     const r = await api('POST', '/meetups', {
       name, timeZone: deviceZone(), startsAt: dateVote ? null : fromLocalInput(start), dateOptions: dateVote ? options.map((o) => fromLocalInput(o)) : [],
-      ballot: [...picked.map((key) => ({ key })), ...ownOn.map((o) => ({ own: { name: o.name, icon: o.icon, save: o.save } }))], travelMode: mode, invitees: people,
+      ballot: [...picked.map((key) => ({ key })), ...ownOn.map((o) => ({ own: { name: o.name, icon: o.icon, save: o.save } }))], travelMode: mode, guestTravel: guestTravel && !!me.features.guestTravel, invitees: people,
     });
     navigate(`/m/${r.meetup.id}`, true);
   });
@@ -185,7 +177,8 @@ export function Create({ me }: { me: Me }) {
           {ownAllowed ? <button className="dash" onClick={() => setStep('own')}><Plus />Add your own</button> : <button className="dash" onClick={openPro}><Plus />Add your own <Chip kind="pro">Pro</Chip></button>}
           <p className="small">{total > 1 ? `Each guest picks up to ${halfRoundedUp(total)}.` : 'One option, so no vote.'}</p>
         </div>
-        <div className="stack"><span className="label">Getting there</span><Seg value={mode} onChange={setMode} options={travelOptions(me.features.travel, config?.plans.pro.travel, mode)} /></div>
+        <div className="stack"><span className="label">Getting there</span><Seg value={mode} onChange={setMode} options={travelOptions(me.features.travel, config?.plans.pro.travel, mode)} />
+          <GuestTravelSwitch on={guestTravel} onChange={setGuestTravel} allowed={!!me.features.guestTravel} offered={!!config?.plans.pro.guestTravel} mode={mode} /></div>
         <Actions><Btn disabled={!ready} onClick={() => setStep('people')}>Next</Btn></Actions>
       </main>
     </>
@@ -338,7 +331,8 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
   const people = (
     <div className="card stagger" style={{ padding: '2px 12px' }}>
       {m.people.map((p: M) => {
-        const text = p.isHost ? 'Going · voted' : p.rsvp === 'none' ? (p.claimed ? 'No reply' : 'Not joined') : `${p.rsvp === 'no' ? "Can't go" : p.rsvp[0].toUpperCase() + p.rsvp.slice(1)}${p.rsvp === 'no' ? '' : p.voted ? ' · voted' : p.skipped ? ' · skipped' : ' · not voted'}`;
+        const way = m.guestTravel && p.rsvp !== 'no' ? ` · ${travelLabel(p.travel)}${p.travelPicked || p.isHost ? '' : ' (default)'}` : '';
+        const text = (p.isHost ? 'Going · voted' : p.rsvp === 'none' ? (p.claimed ? 'No reply' : 'Not joined') : `${p.rsvp === 'no' ? "Can't go" : p.rsvp[0].toUpperCase() + p.rsvp.slice(1)}${p.rsvp === 'no' ? '' : p.voted ? ' · voted' : p.skipped ? ' · skipped' : ' · not voted'}`) + way;
         return <Person key={p.id} name={p.isHost ? 'You' : p.name} pig={p.isHost ? me.avatar : undefined} to={p.isHost ? undefined : `${base}/p/${p.id}`} right={<Chip kind={p.voted || p.isHost ? undefined : 'plain'}>{text}</Chip>} />;
       })}
     </div>
@@ -415,6 +409,12 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
           <div className="only-phone"><MeetupMap source={`/meetups/${m.id}/map`} version={`${m.status}:${m.people.filter((p: M) => p.hasLocation).length}`} height={220} compact /></div>
           {people}
           <StartCard isSet={m.hasLocation} label={m.startLabel} hint="Add it to find places" search={async (q) => (await api('POST', `/meetups/${id}/start-search`, { q }))} save={async (at) => setM((await api('POST', `/meetups/${id}/location`, at)).meetup)} />
+          {m.guestTravel && (
+            <div className="stack" style={{ gap: 8 }}>
+              <span className="label">How are you getting there?</span>
+              <Seg value={m.myTravel} onChange={(v) => call('/travel', { mode: v })} options={TRAVEL.filter(([v]) => v === 'walk' || me.features.travel.includes(v)).map(([value, label]) => ({ value, label }))} />
+            </div>
+          )}
           {m.hasLocation && <Switch on={m.showOnMap} onChange={(show) => call('/map-visibility', { show })} title="Show me on the crew map" meta={m.showOnMap ? 'Others see your pin and name' : 'Others see a rough area'} />}
           <Oops>{error}</Oops>
           <Actions>
@@ -458,7 +458,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
           <div className="row between" style={{ alignItems: 'flex-end' }}><div className="stack" style={{ gap: 2 }}><h2 className="display h1">Pick places</h2><p className="small">{sel.length === 1 ? 'One place: no vote needed.' : `1 to lock it in, up to ${m.maxShortlist} for a vote.`}</p></div><Chip>{sel.length} of {m.maxShortlist}</Chip></div>
           <Facts rows={[['Longest trip', `${longest} min`]]} />
           <div className="only-phone"><MeetupMap source={`/meetups/${m.id}/map`} version={`places:${m.places.length}`} height={200} compact /></div>
-          <div className="stack" style={{ gap: 6 }}>{m.places.map((p: M, i: number) => <Pick key={p.id} delay={60 + i * 45} on={sel.includes(p.id)} onClick={() => flip(p.id)} lead={<span className="display h2" style={{ width: 22, color: 'var(--muted)' }}>{i + 1}</span>} title={p.name} meta={`${p.rating ? `★ ${p.rating} · ` : ''}up to ${p.longest} min${p.openNow === false ? ' · closed now' : ''}`} />)}</div>
+          <div className="stack" style={{ gap: 6 }}>{m.places.map((p: M, i: number) => <Pick key={p.id} delay={60 + i * 45} on={sel.includes(p.id)} onClick={() => flip(p.id)} lead={<span className="display h2" style={{ width: 22, color: 'var(--muted)' }}>{i + 1}</span>} title={p.name} meta={`${p.rating ? `★ ${p.rating} · ` : ''}up to ${p.longest} min${m.guestTravel && p.longestMode ? ` (${travelLabel(p.longestMode).toLowerCase()})` : ''}${m.guestTravel && p.myMinutes != null ? ` · you ${p.myMinutes} min` : ''}${p.openNow === false ? ' · closed now' : ''}`} />)}</div>
           <Credits places={m.places} />
           <Sponsored placement="shortlist" category={m.winner} show={me.features.ads} />
           <Oops>{error}</Oops>
@@ -515,17 +515,18 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
   );
 }
 
-function EditMeetup({ m, base, call, busy, error, pro, features }: { m: M; base: string; call: (path: string, body?: unknown, method?: 'POST' | 'PATCH') => Promise<boolean>; busy: boolean; error: string | null; pro: boolean; features: { travel: string[] } }) {
+function EditMeetup({ m, base, call, busy, error, pro, features }: { m: M; base: string; call: (path: string, body?: unknown, method?: 'POST' | 'PATCH') => Promise<boolean>; busy: boolean; error: string | null; pro: boolean; features: { travel: string[]; guestTravel?: boolean } }) {
   const [name, setName] = useState<string>(m.name);
   const [start, setStart] = useState(m.startsAt ? toLocalInput(new Date(m.startsAt)) : '');
   const [clear, setClear] = useState(false);
   const [theme, setTheme] = useState<'pink' | 'gold'>(m.guestTheme);
   const [mode, setMode] = useState<TravelMode>(m.travelMode);
+  const [guestTravel, setGuestTravel] = useState<boolean>(m.guestTravel);
   const config = useConfig();
   const modeOpen = ['draft', 'date_vote', 'voting', 'places'].includes(m.status);
   const iso = fromLocalInput(start);
   const dateChanged = !!iso && !!m.startsAt && new Date(iso).getTime() !== new Date(m.startsAt).getTime();
-  const save = async () => (await call('', { ...(name.trim() !== m.name ? { name } : {}), ...(dateChanged ? { startsAt: iso, clearReplies: clear } : {}), ...(theme !== m.guestTheme ? { guestTheme: theme } : {}), ...(mode !== m.travelMode ? { travelMode: mode } : {}) }, 'PATCH')) && navigate(base);
+  const save = async () => (await call('', { ...(name.trim() !== m.name ? { name } : {}), ...(dateChanged ? { startsAt: iso, clearReplies: clear } : {}), ...(theme !== m.guestTheme ? { guestTheme: theme } : {}), ...(mode !== m.travelMode ? { travelMode: mode } : {}), ...(guestTravel !== m.guestTravel ? { guestTravel } : {}) }, 'PATCH')) && navigate(base);
   return (
     <>
       <Header title="Edit meetup" sub={m.name} back={base} />
@@ -542,7 +543,8 @@ function EditMeetup({ m, base, call, busy, error, pro, features }: { m: M; base:
           <div className="stack">
             <span className="label">Getting there</span>
             <Seg value={mode} onChange={setMode} options={travelOptions(features.travel, config?.plans.pro.travel, m.travelMode)} />
-            {mode !== m.travelMode && m.status === 'places' && <Note>The places found are cleared. Find places again after saving.</Note>}
+            <GuestTravelSwitch on={guestTravel} onChange={setGuestTravel} allowed={!!features.guestTravel || m.guestTravel} offered={!!config?.plans.pro.guestTravel} mode={mode} />
+            {(mode !== m.travelMode || guestTravel !== m.guestTravel) && m.status === 'places' && <Note>The places found are cleared. Find places again after saving.</Note>}
           </div>
         )}
         {pro && <div className="stack"><span className="label">Guest theme</span><Seg value={theme} onChange={setTheme} options={[{ value: 'pink', label: 'Pink' }, { value: 'gold', label: 'Gold' }]} /></div>}

@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { LIMITS, type Point, type Voter, cleanName, countryOfZone, countedCategoryVotes, defaultRsvpAfterDateSet, fairMiddle, isBlockedName, leaders, maxCategoryVotes, maxShortlist, rankPlaces, TRAVEL_LABEL, scorePlaces, tally, travelMinutes, waitingForCategoryVotes } from '@zorion/core';
+import { LIMITS, type Point, type TravelMode, type Voter, cleanName, countryOfZone, countedCategoryVotes, defaultRsvpAfterDateSet, fairMiddle, isBlockedName, leaders, maxCategoryVotes, maxShortlist, rankPlaces, TRAVEL_LABEL, scorePlaces, tally, travelMinutes, waitingForCategoryVotes } from '@zorion/core';
 import * as schemas from '@zorion/core/schemas';
 import { type Db, type Row, one } from '@zorion/db';
 import { type App, type C, type Deps, Fail, body, clientKey, features, guardLock, requireUser, setting, strike, upgrade } from './core';
@@ -44,11 +44,16 @@ export async function load(db: Db, by: { id: string } | { token: string }): Prom
   return { m, cats, dates, people, places, times };
 }
 
+/** How this person travels: their own pick when the host lets guests choose, else the meetup's way. */
+export function modeOf(L: Loaded, person: Row): TravelMode {
+  return (L.m.guest_travel && person.travel_mode ? person.travel_mode : L.m.travel_mode) as TravelMode;
+}
+
 /** One person's trip to one place: the routed time when there is one, the estimate otherwise. */
 export function tripMinutes(L: Loaded, person: Row, place: Row): number | null {
   if (person.lat === null) return null;
   const routed = L.times.find((t) => t.place_id === place.id && t.participant_id === person.id);
-  return routed ? Number(routed.minutes) : travelMinutes({ lat: person.lat, lng: person.lng }, { lat: place.lat, lng: place.lng }, L.m.travel_mode);
+  return routed ? Number(routed.minutes) : travelMinutes({ lat: person.lat, lng: person.lng }, { lat: place.lat, lng: place.lng }, modeOf(L, person));
 }
 
 /**
@@ -123,6 +128,17 @@ export function summarise(L: Loaded) {
 
 const iso = (d: unknown): string | null => (d ? new Date(d as string).toISOString() : null);
 
+/**
+ * The host's own trip to a place, and how the person with the longest trip travels. Never anyone else's
+ * minutes: a guest's time to several known places would give away roughly where they start.
+ */
+function placeTrips(L: Loaded, host: Row, place: Row) {
+  const coming = L.people.filter((p) => p.lat !== null && p.rsvp !== 'no');
+  let longest: Row | null = null; let most = -1;
+  for (const p of coming) { const m = tripMinutes(L, p, place) ?? -1; if (m > most) { most = m; longest = p; } }
+  return { myMinutes: tripMinutes(L, host, place), longestMode: longest ? modeOf(L, longest) : null };
+}
+
 export function hostView(L: Loaded, deps: Deps, unseenChanges: number) {
   const s = summarise(L);
   const host = L.people.find((p) => p.is_host)!;
@@ -138,6 +154,8 @@ export function hostView(L: Loaded, deps: Deps, unseenChanges: number) {
     setDateOption: L.m.set_date_option,
     guestTheme: L.m.guest_theme,
     travelMode: L.m.travel_mode,
+    guestTravel: !!L.m.guest_travel,
+    myTravel: modeOf(L, host),
     ballot: L.cats,
     maxVotes: s.maxVotes,
     myCategories: host.categories as string[],
@@ -150,7 +168,8 @@ export function hostView(L: Loaded, deps: Deps, unseenChanges: number) {
     people: L.people.map((p) => ({
       id: p.id, name: p.name, isHost: p.is_host, claimed: p.claimed, rsvp: p.rsvp, rsvpIsDefault: p.rsvp_is_default, voted: p.categories.length > 0, votedPlace: !!p.place,
       skipped: p.skipped, hasLocation: p.lat !== null, joinedLate: p.joined_late, noDateWorks: p.no_date_works,
-      minutes: middle && p.lat !== null ? travelMinutes({ lat: p.lat, lng: p.lng }, middle, L.m.travel_mode) : null,
+      travel: modeOf(L, p), travelPicked: !!(L.m.guest_travel && p.travel_mode),
+      minutes: middle && p.lat !== null ? travelMinutes({ lat: p.lat, lng: p.lng }, middle, modeOf(L, p)) : null,
     })),
     counts: { going: s.going, maybe: s.maybe, noReply: s.noReply },
     categoryTally: s.categoryTally,
@@ -158,7 +177,7 @@ export function hostView(L: Loaded, deps: Deps, unseenChanges: number) {
     waiting: s.waiting,
     winner: L.m.winning_category,
     middle,
-    places: L.places.map((p) => ({ id: p.id, name: p.name, address: p.address, rating: p.rating, openNow: p.open_now, longest: p.longest_min, routed: p.routed, source: p.provider, routedBy: p.routed ? p.routed_by : null, shortlisted: p.shortlisted, lat: p.lat, lng: p.lng, votes: s.placeTally.find((t) => t.key === p.id)?.votes ?? 0 })),
+    places: L.places.map((p) => ({ ...placeTrips(L, host, p), id: p.id, name: p.name, address: p.address, rating: p.rating, openNow: p.open_now, longest: p.longest_min, routed: p.routed, source: p.provider, routedBy: p.routed ? p.routed_by : null, shortlisted: p.shortlisted, lat: p.lat, lng: p.lng, votes: s.placeTally.find((t) => t.key === p.id)?.votes ?? 0 })),
     maxShortlist: L.places.length ? maxShortlist(L.places.length) : 0,
     placeLeaders: s.placeLeaders,
     chosenPlace: L.m.chosen_place,
@@ -216,6 +235,7 @@ meetups.post('/', async (c) => {
     if (Number(open?.n ?? 0) >= f.activeMeetups) throw upgrade(`Your plan allows ${f.activeMeetups} meetup${f.activeMeetups === 1 ? '' : 's'} at a time.`, { limit: f.activeMeetups });
   }
   if (!f.travel.includes(input.travelMode)) throw upgrade(`${TRAVEL_LABEL[input.travelMode]} times come with Pro.`);
+  if (input.guestTravel && !f.guestTravel) throw upgrade('Letting guests pick how they travel comes with Pro.');
   const active = await db.query('select key, name, icon from categories where active order by position');
   const ballot: Array<{ key: string; name: string; icon: string; own: boolean }> = [];
   const saveOwn: Array<[string, string]> = [];
@@ -244,8 +264,8 @@ meetups.post('/', async (c) => {
   const dates = [...new Set(input.dateOptions)];
   const id = crypto.randomUUID();
   await db.batch([
-    ['insert into meetups (id, host_id, link_token, name, time_zone, starts_at, date_mode, travel_mode) values ($1, $2, $3, $4, $5, $6, $7, $8)',
-      [id, user.id, randomToken(16), name, input.timeZone, input.startsAt, input.startsAt ? 'fixed' : 'vote', input.travelMode]],
+    ['insert into meetups (id, host_id, link_token, name, time_zone, starts_at, date_mode, travel_mode, guest_travel) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+      [id, user.id, randomToken(16), name, input.timeZone, input.startsAt, input.startsAt ? 'fixed' : 'vote', input.travelMode, input.guestTravel]],
     ...ballot.map((b, i): [string, unknown[]] => ['insert into meetup_categories (meetup_id, key, name, icon, own, position) values ($1, $2, $3, $4, $5, $6)', [id, b.key, b.name, b.icon, b.own, i]]),
     ...dates.map((d): [string, unknown[]] => ['insert into date_options (meetup_id, starts_at) values ($1, $2)', [id, d]]),
     ['insert into participants (meetup_id, name, is_host, user_id, claimed, rsvp) values ($1, $2, true, $3, true, $4)', [id, user.display_name, user.id, 'going']],
@@ -313,6 +333,22 @@ meetups.post('/:id/location', async (c) => {
   await c.get('deps').db.batch([
     ['update participants set lat = $2, lng = $3, start_label = $4 where id = $1', [host.id, at.lat, at.lng, at.label || null]],
     ['delete from place_times where participant_id = $1', [host.id]], // routed from the old start, so no longer true
+  ]);
+  return respond(c, L.m.id);
+});
+
+/** When guests pick how they travel, the host picks their own way too. */
+meetups.post('/:id/travel', async (c) => {
+  const L = await owned(c);
+  const user = requireUser(c);
+  const { mode } = await body(c, schemas.travelPick);
+  need(!!L.m.guest_travel, 'Everyone travels the same way in this meetup.');
+  need(['draft', 'date_vote', 'voting'].includes(L.m.status), 'The way to get there is fixed once places are found.');
+  if (!(await features(c.get('deps').db, user.plan)).travel.includes(mode)) throw upgrade(`${TRAVEL_LABEL[mode]} times come with Pro.`);
+  const host = L.people.find((p) => p.is_host)!;
+  await c.get('deps').db.batch([
+    ['update participants set travel_mode = $2 where id = $1', [host.id, mode]],
+    ['delete from route_lines where participant_id = $1', [host.id]],
   ]);
   return respond(c, L.m.id);
 });
@@ -414,25 +450,34 @@ meetups.post('/:id/middle', async (c) => {
     throw new Fail(409, 'search_failed', "Place search isn't responding. Try again.");
   }
   if (found.places.length === 0) throw new Fail(409, 'no_places', `No places for ${cat.name} near the middle. Pick another category.`, { tally: s.categoryTally });
-  const people = coming.map((p) => ({ id: p.id as string, lat: p.lat as number, lng: p.lng as number }));
+  const people = coming.map((p) => ({ id: p.id as string, lat: p.lat as number, lng: p.lng as number, mode: modeOf(L, p) }));
   const candidates = found.places.map((p) => ({ ...p, id: p.ref }));
   let ranked = rankPlaces(candidates, people, L.m.travel_mode);
   let routed = false;
   let routedBy: string | null = null;
-  const ladder = await routingLadder(deps, L.m.travel_mode);
-  if (ladder.length) {
-    // Route only the best ten by estimate: enough to reorder the list, few enough to stay cheap.
-    const top = scorePlaces(candidates, people, L.m.travel_mode).slice(0, 10).map((r) => r.place);
+  // Route only the best ten by estimate: enough to reorder the list, few enough to stay cheap.
+  const top = scorePlaces(candidates, people, L.m.travel_mode).slice(0, 10).map((r) => r.place);
+  // One routing request per way of travelling (just one unless guests pick their own).
+  const cells = new Map<string, number>();
+  const sources = new Map<string, number>();
+  for (const mode of [...new Set(people.map((p) => p.mode))]) {
+    const group = people.filter((p) => p.mode === mode);
+    const ladder = await routingLadder(deps, mode);
+    if (!ladder.length) continue;
     try {
-      const { matrix, source } = await routeWithLadder(deps, ladder, people, top, L.m.travel_mode, L.m.starts_at ? new Date(L.m.starts_at) : null);
-      const known = (personId: string, placeId: string) => matrix[people.findIndex((p) => p.id === personId)]?.[top.findIndex((t) => t.id === placeId)];
-      ranked = rankPlaces(top, people, L.m.travel_mode, undefined, known);
-      routed = true;
-      routedBy = source;
-      for (const r of ranked) for (const p of people) if (known(p.id, r.place.id) == null) delete r.minutes[p.id]; // keep only routed cells
+      const { matrix, source } = await routeWithLadder(deps, ladder, group, top, mode, L.m.starts_at ? new Date(L.m.starts_at) : null);
+      group.forEach((p, i) => top.forEach((t, j) => { const v = matrix[i]?.[j]; if (v != null) cells.set(`${p.id}|${t.id}`, v); }));
+      sources.set(source, (sources.get(source) ?? 0) + group.length);
     } catch {
-      routed = false; // the estimate is always there to fall back on
+      // the estimate is always there to fall back on, for this group
     }
+  }
+  if (cells.size) {
+    const known = (personId: string, placeId: string) => cells.get(`${personId}|${placeId}`);
+    ranked = rankPlaces(top, people, L.m.travel_mode, undefined, known);
+    routed = true;
+    routedBy = [...sources.entries()].sort((a, b) => b[1] - a[1])[0]![0]; // the service that timed most people
+    for (const r of ranked) for (const p of people) if (known(p.id, r.place.id) == null) delete r.minutes[p.id]; // keep only routed cells
   }
   const ids = ranked.map(() => crypto.randomUUID());
   await deps.db.batch([
@@ -518,11 +563,16 @@ meetups.patch('/:id', async (c) => {
     if (input.guestTheme === 'gold' && !(await features(c.get('deps').db, user.plan)).guestTheme) throw upgrade('The gold guest theme comes with Pro.');
     statements.push(['update meetups set guest_theme = $2, updated_at = now() where id = $1', [L.m.id, input.guestTheme]]);
   }
-  if (input.travelMode && input.travelMode !== L.m.travel_mode) {
+  const modeChanged = !!input.travelMode && input.travelMode !== L.m.travel_mode;
+  const pickChanged = input.guestTravel !== undefined && input.guestTravel !== !!L.m.guest_travel;
+  if (modeChanged || pickChanged) {
     need(['draft', 'date_vote', 'voting', 'places'].includes(L.m.status), 'The way to get there is fixed once the place vote starts.');
-    if (!(await features(c.get('deps').db, user.plan)).travel.includes(input.travelMode)) throw upgrade(`${TRAVEL_LABEL[input.travelMode]} times come with Pro.`);
+    const f = await features(c.get('deps').db, user.plan);
+    if (modeChanged && !f.travel.includes(input.travelMode!)) throw upgrade(`${TRAVEL_LABEL[input.travelMode!]} times come with Pro.`);
+    if (pickChanged && input.guestTravel && !f.guestTravel) throw upgrade('Letting guests pick how they travel comes with Pro.');
+    if (modeChanged) statements.push(['update meetups set travel_mode = $2, updated_at = now() where id = $1', [L.m.id, input.travelMode]]);
+    if (pickChanged) statements.push(['update meetups set guest_travel = $2, updated_at = now() where id = $1', [L.m.id, input.guestTravel]]);
     // Trip times and route lines were worked out for the old way of travelling.
-    statements.push(['update meetups set travel_mode = $2, updated_at = now() where id = $1', [L.m.id, input.travelMode]]);
     statements.push(['delete from route_lines where participant_id in (select id from participants where meetup_id = $1)', [L.m.id]]);
     if (L.m.status === 'places') statements.push(...backToVoting(L.m.id));
   }

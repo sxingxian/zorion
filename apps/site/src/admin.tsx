@@ -480,7 +480,7 @@ type PlanKey = 'free' | 'pro';
 const ROWS: Array<[label: string, key: string, kind: 'fixed' | 'travel' | 'bool' | 'int']> = [
   ['Walking times', 'walk', 'fixed'], ['Cycling times', 'cycle', 'travel'], ['Transit times', 'transit', 'travel'], ['Driving times', 'drive', 'travel'],
   ['People per meetup', 'groupSize', 'int'], ['Meetups at a time', 'activeMeetups', 'int'],
-  ['Own food options', 'ownCategories', 'bool'], ['Gold theme', 'goldTheme', 'bool'], ['Gold theme for guests', 'guestTheme', 'bool'], ['Ads', 'ads', 'bool'],
+  ['Own food options', 'ownCategories', 'bool'], ['Gold theme', 'goldTheme', 'bool'], ['Gold theme for guests', 'guestTheme', 'bool'], ['Guests pick how they travel', 'guestTravel', 'bool'], ['Ads', 'ads', 'bool'],
 ];
 interface PlanDraft { free: R; pro: R; monthly: string; yearly: string; monthlyOn: boolean; yearlyOn: boolean }
 const toDraft = (p: R): PlanDraft => ({ free: p.free, pro: p.pro, monthly: p.price.monthly ? (p.price.monthly / 100).toFixed(2) : '', yearly: p.price.yearly ? (p.price.yearly / 100).toFixed(2) : '', monthlyOn: p.price.monthly > 0, yearlyOn: p.price.yearly > 0 });

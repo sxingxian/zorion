@@ -182,6 +182,7 @@ test('date and time picker: quick pick, a time slot and a nudge; the share scree
   await expect(page.locator('.dtfield')).toContainText('7:15 PM');
   await expect(page.getByText('Tomorrow', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Car\s*Pro$/ })).toBeVisible(); // Car comes with Pro
+  await expect(page.getByRole('button', { name: /Guests pick their own.*Pro/ })).toBeVisible(); // so does letting guests pick
   await press(page, 'Next');
   await press(page, 'Create');
   await tap(page, 'Pizza');
