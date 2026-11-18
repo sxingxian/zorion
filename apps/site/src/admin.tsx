@@ -478,7 +478,7 @@ function Pager({ page, total, size, onPage }: { page: number; total: number; siz
 // ---------- plans ----------
 type PlanKey = 'free' | 'pro';
 const ROWS: Array<[label: string, key: string, kind: 'fixed' | 'travel' | 'bool' | 'int']> = [
-  ['Walking times', 'walk', 'fixed'], ['Cycling times', 'cycle', 'travel'], ['Transit times', 'transit', 'travel'],
+  ['Walking times', 'walk', 'fixed'], ['Cycling times', 'cycle', 'travel'], ['Transit times', 'transit', 'travel'], ['Driving times', 'drive', 'travel'],
   ['People per meetup', 'groupSize', 'int'], ['Meetups at a time', 'activeMeetups', 'int'],
   ['Own food options', 'ownCategories', 'bool'], ['Gold theme', 'goldTheme', 'bool'], ['Gold theme for guests', 'guestTheme', 'bool'], ['Ads', 'ads', 'bool'],
 ];

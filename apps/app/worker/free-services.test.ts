@@ -21,7 +21,7 @@ async function setup(overrides: Partial<Record<'geoapify' | 'onemap' | 'token', 
   const fetch = (async (input: string, init?: RequestInit) => {
     const url = String(input);
     calls.push({ url, init });
-    if (url.includes('onemap.gov.sg/api/auth')) return overrides.token?.(url) ?? Response.json({ access_token: 'om-token', expiry_timestamp: String(now.getTime() / 1000 + 3 * 86400) });
+    if (url.includes('onemap.gov.sg/api/auth')) return overrides.token?.(url) ?? Response.json({ access_token: 'om-token', expiry_timestamp: String(Date.now() / 1000 + 3 * 86400) });
     if (url.includes('onemap.gov.sg')) {
       if (overrides.onemap) return overrides.onemap(url);
       if (url.includes('/elastic/search')) return Response.json({ results: [{ SEARCHVAL: 'BUGIS MRT STATION', ADDRESS: '200 VICTORIA STREET', LATITUDE: '1.3009', LONGITUDE: '103.8559' }, { SEARCHVAL: 'X', LATITUDE: 'bad', LONGITUDE: '1' }] });

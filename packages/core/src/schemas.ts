@@ -12,7 +12,7 @@ export const point = z.object({ lat: z.number().min(-90).max(90), lng: z.number(
 /** A starting point, with the place name when it was typed rather than shared from GPS. */
 export const start = point.extend({ label: z.string().max(80).transform((s) => s.replace(/[\u0000-\u001f\u007f]/g, '').trim()).optional() });
 export const rsvp = z.enum(['going', 'maybe', 'no']);
-export const travelMode = z.enum(['walk', 'transit', 'cycle']);
+export const travelMode = z.enum(['walk', 'transit', 'cycle', 'drive']);
 export const guestTheme = z.enum(['pink', 'gold']);
 
 export const ballotItem = z.union([
@@ -39,6 +39,7 @@ export const updateMeetup = z.object({
   startsAt: isoDate.optional(),
   clearReplies: z.boolean().default(false),
   guestTheme: guestTheme.optional(),
+  travelMode: travelMode.optional(),
 });
 
 export const guestJoin = z.union([z.object({ participantId: uuid }), z.object({ name: name(LIMITS.inviteeName) })]);

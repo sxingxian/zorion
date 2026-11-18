@@ -1,6 +1,6 @@
 import { Hono } from 'hono';
 import { z } from 'zod';
-import { LIMITS, type Point, type Voter, cleanName, countryOfZone, countedCategoryVotes, defaultRsvpAfterDateSet, fairMiddle, isBlockedName, leaders, maxCategoryVotes, maxShortlist, rankPlaces, scorePlaces, tally, travelMinutes, waitingForCategoryVotes } from '@zorion/core';
+import { LIMITS, type Point, type Voter, cleanName, countryOfZone, countedCategoryVotes, defaultRsvpAfterDateSet, fairMiddle, isBlockedName, leaders, maxCategoryVotes, maxShortlist, rankPlaces, TRAVEL_LABEL, scorePlaces, tally, travelMinutes, waitingForCategoryVotes } from '@zorion/core';
 import * as schemas from '@zorion/core/schemas';
 import { type Db, type Row, one } from '@zorion/db';
 import { type App, type C, type Deps, Fail, body, clientKey, features, guardLock, requireUser, setting, strike, upgrade } from './core';
@@ -215,7 +215,7 @@ meetups.post('/', async (c) => {
     const open = await one(db, "select count(*)::int as n from meetups where host_id = $1 and status <> 'ended'", [user.id]);
     if (Number(open?.n ?? 0) >= f.activeMeetups) throw upgrade(`Your plan allows ${f.activeMeetups} meetup${f.activeMeetups === 1 ? '' : 's'} at a time.`, { limit: f.activeMeetups });
   }
-  if (!f.travel.includes(input.travelMode)) throw upgrade(`${input.travelMode === 'transit' ? 'Transit' : 'Cycling'} times come with Pro.`);
+  if (!f.travel.includes(input.travelMode)) throw upgrade(`${TRAVEL_LABEL[input.travelMode]} times come with Pro.`);
   const active = await db.query('select key, name, icon from categories where active order by position');
   const ballot: Array<{ key: string; name: string; icon: string; own: boolean }> = [];
   const saveOwn: Array<[string, string]> = [];
@@ -447,6 +447,21 @@ meetups.post('/:id/middle', async (c) => {
   return respond(c, L.m.id);
 });
 
+/** Clears what "Find places" set up and reopens the food vote, so the host can go back a step. */
+const backToVoting = (id: string): Array<[string, unknown[]]> => [
+  ['delete from places where meetup_id = $1', [id]],
+  ["delete from route_lines where dest like 'place:%' and participant_id in (select id from participants where meetup_id = $1)", [id]],
+  ['update meetups set winning_category = null, middle_lat = null, middle_lng = null, chosen_place = null, status = $2, updated_at = now() where id = $1', [id, 'voting']],
+];
+
+/** The host found places by mistake, or wants another food option: back to the food vote. Votes are kept. */
+meetups.post('/:id/back', async (c) => {
+  const L = await owned(c);
+  need(L.m.status === 'places', 'The places step is not open.');
+  await c.get('deps').db.batch(backToVoting(L.m.id));
+  return respond(c, L.m.id);
+});
+
 /** One place: straight to confirmed, no vote. More: the host votes first and the guests vote for one. */
 meetups.post('/:id/shortlist', async (c) => {
   const L = await owned(c);
@@ -502,6 +517,14 @@ meetups.patch('/:id', async (c) => {
   if (input.guestTheme) {
     if (input.guestTheme === 'gold' && !(await features(c.get('deps').db, user.plan)).guestTheme) throw upgrade('The gold guest theme comes with Pro.');
     statements.push(['update meetups set guest_theme = $2, updated_at = now() where id = $1', [L.m.id, input.guestTheme]]);
+  }
+  if (input.travelMode && input.travelMode !== L.m.travel_mode) {
+    need(['draft', 'date_vote', 'voting', 'places'].includes(L.m.status), 'The way to get there is fixed once the place vote starts.');
+    if (!(await features(c.get('deps').db, user.plan)).travel.includes(input.travelMode)) throw upgrade(`${TRAVEL_LABEL[input.travelMode]} times come with Pro.`);
+    // Trip times and route lines were worked out for the old way of travelling.
+    statements.push(['update meetups set travel_mode = $2, updated_at = now() where id = $1', [L.m.id, input.travelMode]]);
+    statements.push(['delete from route_lines where participant_id in (select id from participants where meetup_id = $1)', [L.m.id]]);
+    if (L.m.status === 'places') statements.push(...backToVoting(L.m.id));
   }
   if (input.startsAt) {
     need(L.m.status !== 'date_vote' && L.m.status !== 'draft' ? true : L.m.date_mode === 'fixed', 'Set the date from the vote first.');

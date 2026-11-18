@@ -22,7 +22,7 @@ export const LIMITS = {
 
 export type Rsvp = 'none' | 'going' | 'maybe' | 'no';
 export type Plan = 'free' | 'pro';
-export type TravelMode = 'walk' | 'transit' | 'cycle';
+export type TravelMode = 'walk' | 'transit' | 'cycle' | 'drive';
 export type MeetupStatus =
   | 'draft' // host is still setting up
   | 'date_vote' // link sent, guests vote on date and food

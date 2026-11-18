@@ -277,3 +277,17 @@ describe('routed travel times', () => {
     expect(await routingLadder({ ...full, env: { ...env, ONEMAP_EMAIL: 'a@b.sg', ONEMAP_PASSWORD: 'x' } }, 'transit')).toEqual(['onemap']);
   });
 });
+
+describe('driving', () => {
+  it('routes by car through the OSRM car server and estimates faster than walking', async () => {
+    const { osrmBase, canRoute } = await import('./routing');
+    const { travelMinutes } = await import('@zorion/core');
+    const env = { OSRM_FOOT_URL: 'https://x/foot/', OSRM_CAR_URL: 'https://x/car/' } as Env;
+    expect(osrmBase(env, 'drive')).toBe('https://x/car');
+    expect(osrmBase(env, 'cycle')).toBeNull();
+    expect(canRoute({ env } as Deps, 'osrm', 'drive')).toBe(true);
+    expect(canRoute({ env } as Deps, 'osrm', 'transit')).toBe(false);
+    const a = { lat: 1.3, lng: 103.8 }, b = { lat: 1.35, lng: 103.9 };
+    expect(travelMinutes(a, b, 'drive')).toBeLessThan(travelMinutes(a, b, 'walk'));
+  });
+});

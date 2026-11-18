@@ -69,7 +69,7 @@ export async function geoapifyLookup(deps: Deps, q: string, near: { country?: st
   return (data.results ?? []).filter((r) => r.formatted && r.lat !== undefined && r.lon !== undefined).slice(0, 5).map((r) => ({ label: r.formatted!.slice(0, 120), lat: r.lat!, lng: r.lon! }));
 }
 
-const MODE: Record<TravelMode, string> = { walk: 'walk', cycle: 'bicycle', transit: '' };
+export const GEOAPIFY_MODE: Record<TravelMode, string> = { walk: 'walk', cycle: 'bicycle', transit: '', drive: 'drive' };
 /** Credits for a route table, as Geoapify counts them. */
 export const matrixCredits = (s: number, t: number) => Math.max(s, t) * Math.min(s, t, 10);
 
@@ -80,7 +80,7 @@ export async function geoapifyMatrix(deps: Deps, origins: readonly Point[], dest
   const data = (await call(deps, `${BASE}/v1/routematrix?apiKey=${encodeURIComponent(deps.env.GEOAPIFY_KEY!)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ mode: MODE[mode], sources: origins.map((p) => ({ location: [p.lng, p.lat] })), targets: destinations.map((p) => ({ location: [p.lng, p.lat] })) }),
+    body: JSON.stringify({ mode: GEOAPIFY_MODE[mode], sources: origins.map((p) => ({ location: [p.lng, p.lat] })), targets: destinations.map((p) => ({ location: [p.lng, p.lat] })) }),
   })) as { sources_to_targets?: Array<Array<{ time?: number | null } | null>> };
   if (!Array.isArray(data.sources_to_targets) || data.sources_to_targets.length !== origins.length) throw new Error('Geoapify sent an unexpected answer');
   return data.sources_to_targets.map((row) => destinations.map((_, d) => { const t = row?.[d]?.time; return typeof t === 'number' && Number.isFinite(t) ? Math.max(1, Math.round(t / 60)) : null; }));

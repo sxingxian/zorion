@@ -181,7 +181,7 @@ export function Switch({ on, onChange, title, meta }: { on: boolean; onChange: (
 
 export function Seg<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: Array<{ value: T; label: string; locked?: boolean }> }) {
   return (
-    <div className="seg" style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+    <div className="seg" style={{ gridTemplateColumns: `repeat(${options.length === 4 ? 2 : options.length}, minmax(0, 1fr))` }}>
       {options.map((o) =>
         o.locked ? (
           <button key={o.value} type="button" className="locked" onClick={openPro}>{o.label}<Chip kind="pro">Pro</Chip></button>

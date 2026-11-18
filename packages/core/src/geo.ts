@@ -21,6 +21,7 @@ const SPEED: Record<TravelMode, { mPerMin: number; detour: number }> = {
   walk: { mPerMin: 80, detour: 1.3 },
   cycle: { mPerMin: 250, detour: 1.3 },
   transit: { mPerMin: 330, detour: 1.6 },
+  drive: { mPerMin: 450, detour: 1.4 }, // about 27 km/h door to door in town, parking included
 };
 
 /** Estimated travel time in whole minutes. An estimate, not a routed time. */

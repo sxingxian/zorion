@@ -121,8 +121,10 @@ export async function expectRoomBetween(page: Page, where: string) {
       if (r.width < 8 || r.height < 8 || cs.visibility === 'hidden' || cs.display === 'none') return false;
       return parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderBottomWidth) > 0 || (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent') || cs.boxShadow !== 'none';
     };
-    const skip = '.seg button, .maplibregl-map, .mapwrap, .tbl, nav, .pager, .list > *, .person, .actions';
-    const els = [...document.querySelectorAll(sel)].filter((e) => framed(e) && !e.closest(skip));
+    const skip = '.seg button, .dpperiods button, .dpday, .maplibregl-map, .mapwrap, .tbl, nav, .pager, .list > *, .person, .actions';
+    // With a dialog open, only what is in it counts: the page underneath is covered.
+    const root = document.querySelector('[role=dialog][aria-modal=true]') ?? document;
+    const els = [...root.querySelectorAll(sel)].filter((e) => framed(e) && !e.closest(skip));
     const name = (e: Element) => `${e.tagName.toLowerCase()} "${(e.textContent || (e as HTMLInputElement).placeholder || '').trim().slice(0, 24)}"`;
     const out: string[] = [];
     for (const a of els) for (const b of els) {

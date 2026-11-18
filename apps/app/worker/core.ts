@@ -20,6 +20,7 @@ export interface Env {
   GOOGLE_ROUTES_KEY?: string; // optional; falls back to GOOGLE_PLACES_KEY
   OSRM_FOOT_URL?: string; // an OSRM server with a walking profile, for free routed times
   OSRM_BIKE_URL?: string; // an OSRM server with a cycling profile
+  OSRM_CAR_URL?: string; // an OSRM server with a driving profile
   ORS_API_KEY?: string; // openrouteservice key (free plan available)
   GEOAPIFY_KEY?: string; // Geoapify key (free plan: 3,000 credits a day)
   ONEMAP_EMAIL?: string; // OneMap account (Singapore Land Authority), for routing tokens

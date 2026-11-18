@@ -4,7 +4,7 @@
 import type { TravelMode } from './rules';
 
 export type PlanName = 'free' | 'pro';
-export const TRAVEL_MODES: TravelMode[] = ['walk', 'cycle', 'transit'];
+export const TRAVEL_MODES: TravelMode[] = ['walk', 'cycle', 'transit', 'drive'];
 
 export interface PlanFeatures {
   /** Sees ads (Google ads, falling back to sponsored slots). */
@@ -32,7 +32,7 @@ export interface Plans {
 
 export const DEFAULT_PLANS: Plans = {
   free: { ads: true, groupSize: 8, activeMeetups: 0, travel: ['walk'], ownCategories: false, goldTheme: false, guestTheme: false },
-  pro: { ads: false, groupSize: 30, activeMeetups: 0, travel: ['walk', 'cycle', 'transit'], ownCategories: true, goldTheme: true, guestTheme: true },
+  pro: { ads: false, groupSize: 30, activeMeetups: 0, travel: ['walk', 'cycle', 'transit', 'drive'], ownCategories: true, goldTheme: true, guestTheme: true },
   price: { currency: 'sgd', monthly: 0, yearly: 0 },
 };
 
@@ -72,4 +72,4 @@ export function normalizePlans(raw: unknown, legacy: { groupSize?: { free?: numb
 /** "S$4.90" */
 export const formatPrice = (cents: number): string => `S$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
 
-export const TRAVEL_LABEL: Record<TravelMode, string> = { walk: 'Walking', cycle: 'Cycling', transit: 'Transit' };
+export const TRAVEL_LABEL: Record<TravelMode, string> = { walk: 'Walking', cycle: 'Cycling', transit: 'Transit', drive: 'Driving' };

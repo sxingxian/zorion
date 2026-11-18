@@ -50,7 +50,7 @@ export async function onemapLookup(deps: Deps, q: string): Promise<StartResult[]
   return out;
 }
 
-const ROUTE: Record<TravelMode, string> = { walk: 'walk', cycle: 'cycle', transit: 'pt' };
+const ROUTE: Record<TravelMode, string> = { walk: 'walk', cycle: 'cycle', transit: 'pt', drive: 'drive' };
 /** "MM-DD-YYYY" and "HH:MM:SS" in Singapore time, as OneMap's public transport routing expects. */
 function sgDateTime(at: Date): { date: string; time: string } {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Singapore', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).formatToParts(at).map((x) => [x.type, x.value]));
