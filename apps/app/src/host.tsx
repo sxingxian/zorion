@@ -5,7 +5,7 @@ import { Credits } from './sources';
 import { planText, sharePlan } from './share';
 import { DateTimeField, DateVotePicker } from './datepick';
 import { StartCard } from './start';
-import { ApiError, Link, type Me, api, deviceZone, fromLocalInput, navigate, openPro, toLocalInput, useAction, useInstall, when } from './lib';
+import { ApiError, Link, type Me, api, useConfig, deviceZone, fromLocalInput, navigate, openPro, toLocalInput, useAction, useInstall, when } from './lib';
 import { Actions, Btn, Check, Chevron, Chip, Cross, Facts, Field, Header, Icon, Loading, Mascot, Note, Oops, Person, Pick, Pig, Plus, Remove, Seg, AdSlot, Sponsored, Switch, Tally, Toast, copyText, hostSteps } from './ui';
 import { MeetupMap } from './meetupmap';
 
@@ -13,8 +13,15 @@ type M = Record<string, any>;
 const STATUS: Record<string, string> = { draft: 'Setting up', date_vote: 'Date vote', voting: 'Food vote', places: 'Picking places', place_vote: 'Place vote', confirmed: 'Confirmed', ended: 'Done' };
 /** Where a meetup is in the host's steps: Invite, (Date), Food, Place, Confirmed. */
 type TravelMode = 'walk' | 'transit' | 'cycle' | 'drive';
-/** Walk, Transit, Cycle, Car: the ones the host's plan doesn't include open the Pro sheet. */
-const travelOptions = (allowed: string[]) => ([['walk', 'Walk'], ['transit', 'Transit'], ['cycle', 'Cycle'], ['drive', 'Car']] as Array<[TravelMode, string]>).map(([value, label]) => ({ value, label, locked: value !== 'walk' && !allowed.includes(value) }));
+/**
+ * Walk, Transit, Cycle, Car. A way the host's plan includes is a normal choice; one only Pro includes
+ * shows a Pro tag that opens the Pro sheet; one no plan includes (the admin left it off) is hidden.
+ * The meetup's current way always shows, so it can still be read and changed.
+ */
+const travelOptions = (allowed: string[], pro: string[] | undefined, current: TravelMode) =>
+  ([['walk', 'Walk'], ['transit', 'Transit'], ['cycle', 'Cycle'], ['drive', 'Car']] as Array<[TravelMode, string]>)
+    .filter(([value]) => value === 'walk' || value === current || allowed.includes(value) || (pro ?? []).includes(value))
+    .map(([value, label]) => ({ value, label, locked: value !== 'walk' && value !== current && !allowed.includes(value) }));
 
 export function hostStep(m: M): { names: string[]; current: number } {
   const names = hostSteps(m.dateMode === 'vote');
@@ -82,6 +89,7 @@ export function Create({ me }: { me: Me }) {
   const [own, setOwn] = useState<Own[]>([]);
   const [ownDraft, setOwnDraft] = useState<Own>({ name: '', icon: 'hotpot', save: true });
   const [mode, setMode] = useState<TravelMode>('walk');
+  const config = useConfig();
   const [people, setPeople] = useState<string[]>([]);
   const [person, setPerson] = useState('');
   const [run, busy, error] = useAction();
@@ -177,7 +185,7 @@ export function Create({ me }: { me: Me }) {
           {ownAllowed ? <button className="dash" onClick={() => setStep('own')}><Plus />Add your own</button> : <button className="dash" onClick={openPro}><Plus />Add your own <Chip kind="pro">Pro</Chip></button>}
           <p className="small">{total > 1 ? `Each guest picks up to ${halfRoundedUp(total)}.` : 'One option, so no vote.'}</p>
         </div>
-        <div className="stack"><span className="label">Getting there</span><Seg value={mode} onChange={setMode} options={travelOptions(me.features.travel)} /></div>
+        <div className="stack"><span className="label">Getting there</span><Seg value={mode} onChange={setMode} options={travelOptions(me.features.travel, config?.plans.pro.travel, mode)} /></div>
         <Actions><Btn disabled={!ready} onClick={() => setStep('people')}>Next</Btn></Actions>
       </main>
     </>
@@ -513,6 +521,7 @@ function EditMeetup({ m, base, call, busy, error, pro, features }: { m: M; base:
   const [clear, setClear] = useState(false);
   const [theme, setTheme] = useState<'pink' | 'gold'>(m.guestTheme);
   const [mode, setMode] = useState<TravelMode>(m.travelMode);
+  const config = useConfig();
   const modeOpen = ['draft', 'date_vote', 'voting', 'places'].includes(m.status);
   const iso = fromLocalInput(start);
   const dateChanged = !!iso && !!m.startsAt && new Date(iso).getTime() !== new Date(m.startsAt).getTime();
@@ -532,7 +541,7 @@ function EditMeetup({ m, base, call, busy, error, pro, features }: { m: M; base:
         {modeOpen && (
           <div className="stack">
             <span className="label">Getting there</span>
-            <Seg value={mode} onChange={setMode} options={travelOptions(features.travel)} />
+            <Seg value={mode} onChange={setMode} options={travelOptions(features.travel, config?.plans.pro.travel, m.travelMode)} />
             {mode !== m.travelMode && m.status === 'places' && <Note>The places found are cleared. Find places again after saving.</Note>}
           </div>
         )}
