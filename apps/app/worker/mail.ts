@@ -36,7 +36,7 @@ async function deliver(deps: Deps, to: Recipient, subject: string, lines: string
   if (failed && results.every((r) => r.status === 'rejected')) throw failed.reason;
 }
 
-const whenText = (iso: string | null, timeZone: string): string => {
+export const whenText = (iso: string | null, timeZone: string): string => {
   if (!iso) return 'date to be set';
   try {
     return new Intl.DateTimeFormat('en-GB', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone }).format(new Date(iso));

@@ -31,7 +31,7 @@ function QrCode({ text }: { text: string }) {
 export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeChoice; setMode: (m: ModeChoice) => void }) {
   const { refresh } = useSession();
   const [run, busy, error, clear] = useAction();
-  const [view, setView] = useState<'main' | 'password' | 'two_step' | 'delete'>('main');
+  const [view, setView] = useState<'main' | 'password' | 'two_step' | 'niko' | 'delete'>('main');
   const [name, setName] = useState(me.display_name);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -42,6 +42,10 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
   const [toast, setToast] = useState<string | null>(null);
   const [tgLink, setTgLink] = useState<string | null>(null);
   const install = useInstall();
+  const [niko, setNiko] = useState<boolean | null>(null);
+  const [nikoCode, setNikoCode] = useState<string | null>(null);
+  // Read again on the way back from its page: the code may have been used meanwhile.
+  useEffect(() => { if (view === 'main') { setNikoCode(null); api('GET', '/account/niko').then((r) => setNiko(!!r.linked), () => setNiko(null)); } }, [view]);
   const [editingName, setEditingName] = useState(false);
   // While a Telegram link is open, check again when the host comes back from Telegram.
   useEffect(() => {
@@ -125,6 +129,27 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
       </>
     );
   }
+  if (view === 'niko') {
+    return (
+      <>
+        <Header title="Superior Niko" sub={niko ? 'Linked' : 'Not linked'} onBack={() => go('main')} />
+        <main className="screen" style={{ gap: 14 }}>
+          <p>Superior Niko can tell you which meetups are coming and who is coming. It can't change anything, and never sees anyone's starting point, trip times, email or your meetup links.</p>
+          {nikoCode && (
+            <div role="status" className="stack" style={{ gap: 8 }}>
+              <strong aria-label={[...nikoCode].join(' ')} style={{ fontSize: 30, letterSpacing: '0.12em', textAlign: 'center' }}>{nikoCode.slice(0, 4)}-{nikoCode.slice(4)}</strong>
+              <p className="small">Type this code into Superior Niko, on Zorion's page. It works once, for ten minutes. Only type it into your own Superior Niko.</p>
+            </div>
+          )}
+          <Oops>{error}</Oops>
+          <Actions>
+            <Btn kind={niko || nikoCode ? 'second' : undefined} busy={busy} onClick={() => run(async () => setNikoCode((await api('POST', '/account/niko', {})).code))}>{nikoCode ? 'Make another code' : 'Make a code'}</Btn>
+            {niko && <Btn kind="second" busy={busy} onClick={async () => (await run(async () => { await api('POST', '/account/niko/end', {}); })) && (setToast('Superior Niko is unlinked'), go('main'))}>End the link</Btn>}
+          </Actions>
+        </main>
+      </>
+    );
+  }
   if (view === 'delete') {
     return (
       <>
@@ -186,6 +211,9 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
             <button className="li" onClick={() => go('password')}><strong>Password</strong><span className="row small">{me.has_password ? 'Change' : 'Add'} <Chevron /></span></button>
             <button className="li" onClick={() => go('two_step')}><strong>Two-step</strong><span className="row small">{me.totp_enabled ? 'On' : 'Off'} <Chevron /></span></button>
           </div>
+        </div>
+        <div className="group"><span className="label">Linked apps</span>
+          <div className="list"><button className="li" onClick={() => go('niko')}><strong>Superior Niko</strong><span className="row small">{niko ? 'Linked' : 'Link'} <Chevron /></span></button></div>
         </div>
         <div className="grid3">
           <a className="btn second sm" style={{ width: '100%' }} href="/api/account/export" download="zorion-data.json">Export</a>
