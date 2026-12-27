@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AVATARS, AVATAR_NAMES, LIMITS, PRO_AVATARS, type Plans, TRAVEL_LABEL, formatPrice } from '@zorion/core';
 import { Link, type Me, type ModeChoice, api, closeSheet, navigate, openPro, useAction, useConfig, useInstall, useSession } from './lib';
+import { nikoAsked, nikoHere } from './superior-niko';
 import { Actions, Btn, Check, Chevron, Chip, Codes, Facts, Field, Header, Loading, Mascot, Note, Oops, Pig, Seg, Switch, Toast } from './ui';
 import { TelegramLink } from './updates';
 
@@ -31,7 +32,7 @@ function QrCode({ text }: { text: string }) {
 export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeChoice; setMode: (m: ModeChoice) => void }) {
   const { refresh } = useSession();
   const [run, busy, error, clear] = useAction();
-  const [view, setView] = useState<'main' | 'password' | 'two_step' | 'niko' | 'delete'>('main');
+  const [view, setView] = useState<'main' | 'password' | 'two_step' | 'niko' | 'delete'>(nikoHere() ? 'niko' : 'main');
   const [name, setName] = useState(me.display_name);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -45,7 +46,7 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
   const [niko, setNiko] = useState<boolean | null>(null);
   const [nikoCode, setNikoCode] = useState<string | null>(null);
   // Read again on the way back from its page: the code may have been used meanwhile.
-  useEffect(() => { if (view === 'main') { setNikoCode(null); api('GET', '/account/niko').then((r) => setNiko(!!r.linked), () => setNiko(null)); } }, [view]);
+  useEffect(() => { if (view === 'main') setNikoCode(null); if (view === 'main' || view === 'niko') { api('GET', '/account/niko').then((r) => setNiko(!!r.linked), () => setNiko(null)); } }, [view]);
   const [editingName, setEditingName] = useState(false);
   // While a Telegram link is open, check again when the host comes back from Telegram.
   useEffect(() => {
@@ -212,9 +213,9 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
             <button className="li" onClick={() => go('two_step')}><strong>Two-step</strong><span className="row small">{me.totp_enabled ? 'On' : 'Off'} <Chevron /></span></button>
           </div>
         </div>
-        <div className="group"><span className="label">Linked apps</span>
+        {(niko || nikoAsked()) && <div className="group"><span className="label">Linked apps</span>
           <div className="list"><button className="li" onClick={() => go('niko')}><strong>Superior Niko</strong><span className="row small">{niko ? 'Linked' : 'Link'} <Chevron /></span></button></div>
-        </div>
+        </div>}
         <div className="grid3">
           <a className="btn second sm" style={{ width: '100%' }} href="/api/account/export" download="zorion-data.json">Export</a>
           <button className="btn second sm" style={{ width: '100%' }} onClick={() => run(async () => { await api('POST', '/auth/sign-out'); await refresh(); navigate('/', true); })}>Sign out</button>

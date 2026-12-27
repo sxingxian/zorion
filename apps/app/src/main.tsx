@@ -10,6 +10,7 @@ import { Create, Home, HostMeetup, HostPane, useMeetup } from './host';
 import { ApiError, type Me, Session, api, match, navigate, useMode, usePath } from './lib';
 import { useEmailLink } from './updates';
 import { Shell } from './shell';
+import { noteNiko } from './superior-niko';
 import { Btn, ErrorScreen, Loading, Toast } from './ui';
 
 function HostRoute({ me, id, sub, pid, mode }: { me: Me; id: string; sub?: string; pid?: string; mode: 'light' | 'dark' }) {
@@ -80,6 +81,7 @@ function App() {
   return <Session.Provider value={{ me: me ?? null, refresh }}>{page}</Session.Provider>;
 }
 
+noteNiko();
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>);
 if ('serviceWorker' in navigator && import.meta.env.PROD) navigator.serviceWorker.register('/sw.js').catch(() => {});
 if (location.pathname === '/sign-in' && history.length < 2) navigate('/', true);
