@@ -52,9 +52,14 @@ Card details never reach Zorion. Checkout and the customer portal are Stripe's o
 - The chat is never shown to the host or to other guests. A guest's chat is erased when the meetup ends; anyone can erase theirs with `/stop`, from the meetup page or under Account. If a person blocks the bot, the chat is erased.
 - Messages carry the same content as the email: names, the meetup, the place and links. Never a sign-in code.
 
+## Superior Niko
+
+- Off unless a person links it from their Account: an 8-character code (kept as an HMAC, ten minutes, once) is swapped for a 256-bit token (kept as SHA-256). `/api/niko` takes only that token, is not a session, and answers two questions (`worker/niko.ts`), at most 120 times an hour. It can change nothing.
+- It says no more than the person's own screens: only a meetup's host hears who replied what; a guest hears how many are going. Never starting points, trip minutes, emails or meetup links. Suspending or deleting the account stops it.
+
 ## Requests
 
-- Every state-changing request must carry the `X-Zorion` header and come from the app's own origin, which browsers do not allow other sites to do.
+- Every state-changing request (webhooks and `/api/niko` aside, which take no cookie) must carry the `X-Zorion` header and come from the app's own origin, which browsers do not allow other sites to do.
 - All input is validated with strict schemas. All SQL uses parameters. Own category names are reduced to letters, digits and spaces before they are used in a places search.
 - Strict Content-Security-Policy on the app: scripts, styles, fonts and requests from the app's own origin only, no framing. The landing page additionally allows Google's ad hosts.
 - API responses are never cached. The service worker never caches `/api`.

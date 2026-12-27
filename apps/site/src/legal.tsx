@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 
 // Draft wording, written from what the code does. Have it reviewed before launch,
 // and keep it in step with the code: if what Zorion collects or sends changes, change this page.
-const UPDATED = '13 November 2026';
+const UPDATED = '26 December 2026';
 const APP = 'https://zorionapp.midnightpoetry.studio';
 
 function Page({ title, intro, children }: { title: string; intro: string; children: ReactNode }) {
@@ -58,6 +58,7 @@ export function Privacy() {
         <li><strong>Cloudflare</strong> runs the site and the app. <strong>Neon</strong> stores the database.</li>
         <li><strong>Resend</strong> delivers our emails: sign-in codes and meetup news to hosts, and updates to guests who asked for them. It receives the address and the content of each email.</li>
         <li><strong>Telegram</strong> delivers the same news and updates to people who chose to connect it. Telegram receives the content of each message, and Zorion keeps the number Telegram uses for your chat.</li>
+        <li><strong>Superior Niko</strong>, another Midnight Poetry Studio app, only if you link it yourself under Account. It can then ask which meetups you have coming, and who replied what if you are the host. It never gets anyone's starting point, trip times or email, and can't change anything. You can end the link under Account at any time.</li>
         <li><strong>Stripe</strong> takes payment for Pro on its own pages.</li>
         <li><strong>Places search</strong> (Google Maps Platform, Geoapify or OpenStreetMap services) receives the middle point and the kind of food, to find places near it. It does not receive anyone's starting point or name. The app shows which service found the places.</li>
         <li><strong>Typed places.</strong> If you type a place instead of sharing your location, the words you type go from our server to a map service to be looked up: Google Maps Platform, OneMap (run by the Singapore Land Authority), Geoapify or OpenStreetMap's Nominatim, tried in that order. To put nearby results first, a rough point (to about 10 km) for the meetup's area goes with them. Your name and network address do not. The app shows which service answered.</li>

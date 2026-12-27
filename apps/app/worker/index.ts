@@ -6,6 +6,7 @@ import { type App, type Deps, Fail, isProd, loadSession } from './core';
 import { ads, billing, maintain, publicConfig, webhooks } from './extras';
 import { guest } from './guest';
 import { catalog, meetups } from './meetups';
+import { accountNiko, niko } from './niko';
 import { telegramWebhook } from './telegram';
 
 const outbox: Deps['outbox'] = [];
@@ -49,6 +50,8 @@ export function createApp(overrides: Partial<Deps> = {}) {
 
   // Cross-site request forgery: state-changing calls must come from our own page.
   // The custom header cannot be sent cross-site without a CORS preflight, which we never allow.
+  // Superior Niko's server calls with its own token and no cookie, so it comes in before both.
+  app.route('/api/niko', niko);
   app.use('/api/*', async (c, next) => {
     if (c.req.method !== 'GET' && c.req.method !== 'HEAD' && !c.req.path.startsWith('/api/webhooks/')) {
       const origin = c.req.header('origin');
@@ -59,6 +62,7 @@ export function createApp(overrides: Partial<Deps> = {}) {
   });
 
   app.route('/api/auth', auth);
+  app.route('/api/account/niko', accountNiko);
   app.route('/api/account', account);
   app.route('/api/meetups', meetups);
   app.route('/api/g', guest);
