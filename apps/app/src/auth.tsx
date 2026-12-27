@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, navigate, useAction, useSession } from './lib';
+import { nikoAsked } from './superior-niko';
 import { Actions, Btn, Codes, Field, Header, Mascot, Oops } from './ui';
 
 type Step = 'start' | 'email_code' | 'authenticator' | 'two_step' | 'add_password';
@@ -29,10 +30,10 @@ export function SignIn() {
       setStep('add_password');
     } else {
       await refresh();
-      navigate('/', true);
+      navigate(nikoAsked() ? '/account#superior-niko' : '/', true);
     }
   };
-  const finish = async () => { await refresh(); navigate('/', true); };
+  const finish = async () => { await refresh(); navigate(nikoAsked() ? '/account#superior-niko' : '/', true); };
   const go = (s: Step) => {
     clear();
     setCode('');

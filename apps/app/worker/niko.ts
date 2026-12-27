@@ -12,7 +12,7 @@ import { whenText } from './mail';
  */
 const ALPHABET = '23456789ABCDEFGHJKMNPQRSTUVWXYZ'; // no 0/O, 1/I/L
 const HOURLY = 120;
-interface Answer { say: string; rows: Array<[string, string]> }
+interface Answer { say: string; rows: Array<[string, string]>; /** What Superior Niko may offer next, by a name it knows. */ next?: 'new' }
 
 const codeHash = (c: C, code: string) => hmac(c.get('deps').env.PEPPER, `niko-code:${code}`);
 function makeCode(): string {
@@ -99,14 +99,14 @@ const whenOf = (m: Row) => whenText(m.starts_at, m.time_zone);
 
 function list(all: Row[]): Answer {
   const next = all[0];
-  if (!next) return { say: 'You have no meetups coming up.', rows: [] };
+  if (!next) return { say: 'You have no meetups coming up.', rows: [], next: 'new' };
   const say = next.starts_at ? `Your next meetup is ${next.name}, ${whenOf(next)}${next.place ? ` at ${next.place}` : ''}.` : `${next.name} has no date yet.`;
   return { say, rows: all.map((m) => [m.name, [whenOf(m), m.place, `${m.going} going`, m.is_host ? 'you host' : m.rsvp === 'none' ? 'you haven’t replied' : `you said ${m.rsvp}`].filter(Boolean).join(', ')]) };
 }
 
 const plain = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 async function who(db: Db, all: Row[], name: string): Promise<Answer> {
-  if (!all.length) return { say: 'You have no meetups coming up.', rows: [] };
+  if (!all.length) return { say: 'You have no meetups coming up.', rows: [], next: 'new' };
   const want = plain(name);
   const m = want ? (all.find((x) => plain(x.name) === want) ?? all.find((x) => plain(x.name).includes(want))) : all[0];
   if (!m) return { say: `I can’t find a meetup coming up called “${name.trim()}”.`, rows: [] };
