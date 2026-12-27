@@ -67,7 +67,18 @@ it('says which meetups are coming and who is coming, and no more than their own 
   expect(await ask(h, 'who', 'pizza')).toEqual({ say: 'Pizza night, Sat 5 Jan, 7:30 pm: 2 going, 1 maybe, 1 yet to reply.', rows: [['Going', 'You, Ben'], ['Maybe', 'Chidi'], ['No reply yet', 'Dee']] });
   expect(await ask(g, 'who', 'pizza')).toEqual({ say: '2 people are going to Pizza night. Only its host sees who.', rows: [] });
   expect((await ask(g, 'who', 'ramen')).say).toMatch(/can’t find a meetup/); // said no to it
-  expect(JSON.stringify([await ask(h, 'coming'), await ask(h, 'who')])).not.toMatch(/1\.35|103\.8/);
+  expect(await ask(h, 'trip', 'pizza')).toEqual({ say: expect.stringMatching(/^Your trip to Pizza 1 is about \d+ min \(.+\)\.$/), rows: [] });
+  await db().query('update meetups set middle_lat = 1.31, middle_lng = 103.82 where id = $1', [pizza]);
+  expect((await ask(h, 'trip', 'pizza')).rows.map((r: string[]) => [r[0], /^about \d+ min to the middle, /.test(r[1]!)])).toEqual([['Ben', true], ['Chidi', true], ['Dee', true]]);
+  expect((await ask(g, 'trip')).rows).toEqual([]); // never anyone else's
+  await db().query("insert into meetup_categories (meetup_id, key, name, icon, own, position) values ($1, 'ramen', 'Ramen', 'bowl', false, 0), ($2, 'pizza', 'Pizza', 'pizza', false, 0)", [someday, pizza]);
+  await db().query("insert into date_options (meetup_id, starts_at) values ($1, '2036-02-01T11:00:00Z')", [someday]);
+  expect(await ask(h, 'votes', 'ramen')).toMatchObject({ say: expect.stringMatching(/^Ramen someday is choosing its date\. 1 person answered/), rows: [[expect.stringContaining('1 Feb'), '1 vote: you']] });
+  expect((await ask(g, 'votes', 'pizza')).say).toMatch(/^The vote for Pizza night is over: Pizza 1, /);
+  expect(JSON.stringify(await Promise.all(['coming', 'who', 'votes', 'trip'].map((q) => ask(h, q))))).not.toMatch(/1\.35|103\.8/);
+  await db().query('update niko_links set everything = false'); // as links from before are
+  for (const q of ['votes', 'trip']) expect((await ask(h, q)).say).toMatch(/new code/);
+  expect((await ask(h, 'who')).rows.length).toBe(3);
 });
 
 it('takes only a live token, only so often, and ends with the link, the account or a suspension', async () => {

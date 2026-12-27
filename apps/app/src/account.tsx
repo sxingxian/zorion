@@ -135,7 +135,7 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
       <>
         <Header title="Superior Niko" sub={niko ? 'Linked' : 'Not linked'} onBack={() => go('main')} />
         <main className="screen" style={{ gap: 14 }}>
-          <p>Superior Niko can tell you which meetups are coming and who is coming. It can't change anything, and never sees anyone's starting point, trip times, email or your meetup links.</p>
+          <p>Superior Niko can see what you see here: your meetups, who is coming, the votes, and the trip times you see. Its AI reads votes and trip times only if you say yes there. It can't change anything, and never sees where a guest starts, emails or your meetup links.</p>
           {nikoCode && (
             <div role="status" className="stack" style={{ gap: 8 }}>
               <strong aria-label={[...nikoCode].join(' ')} style={{ fontSize: 30, letterSpacing: '0.12em', textAlign: 'center' }}>{nikoCode.slice(0, 4)}-{nikoCode.slice(4)}</strong>
