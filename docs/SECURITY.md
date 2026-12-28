@@ -54,8 +54,8 @@ Card details never reach Zorion. Checkout and the customer portal are Stripe's o
 
 ## Superior Niko
 
-- Off unless a person links it from their Account: an 8-character code (kept as an HMAC, ten minutes, once) is swapped for a 256-bit token (kept as SHA-256). `/api/niko` takes only that token, is not a session, and answers two questions (`worker/niko.ts`), at most 120 times an hour. It can change nothing.
-- It says no more than the person's own screens: only a meetup's host hears who replied what; a guest hears how many are going. Never starting points, trip minutes, emails or meetup links. Suspending or deleting the account stops it.
+- Off unless a person links it from their Account: an 8-character code (kept as an HMAC, ten minutes, once) is swapped for a 256-bit token (kept as SHA-256). `/api/niko` takes only that token, is not a session, and answers four questions (`worker/niko.ts`), at most 120 times an hour. It can change nothing.
+- It says no more than the person's own screens: only a meetup's host hears who replied what; a guest hears how many are going. Votes and trips (the person's own trip and starting label; for a host, each person's rough minutes to the middle, as the lobby shows) answer only links made with a code since migration 0014 (`everything`). Never a guest's starting point or their minutes to a known place, which would give it away, nor emails or meetup links. Suspending or deleting the account stops it.
 
 ## Requests
 
