@@ -52,8 +52,11 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
   canvas.className = 'city-canvas';
   const pins = document.createElement('div');
   pins.className = 'city-pins';
-  const credit = document.createElement('a');
-  Object.assign(credit, { className: 'city-credit', href: 'https://www.openstreetmap.org/copyright', target: '_blank', rel: 'noopener', textContent: 'Map data © OpenStreetMap' });
+  // Both licences ask for this to be visible; the second page names the National Map and its licence.
+  const credit = document.createElement('div');
+  credit.className = 'city-credit';
+  const link = (href: string, textContent: string) => Object.assign(document.createElement('a'), { href, textContent, target: '_blank', rel: 'noopener' });
+  credit.append('Map data ', link('https://www.openstreetmap.org/copyright', '© OpenStreetMap'), ', ', link(`${FILES}/NOTICE.txt`, 'SLA'));
   container.append(canvas, pins, credit);
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail(); }, { signal: stop.signal });
 

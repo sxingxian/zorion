@@ -82,8 +82,8 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
 
   // ---------- the whole island from far away ----------
   const farMat = new THREE.MeshStandardMaterial({ roughness: 1, alphaTest: 0.5, depthWrite: false, ...(dark ? { emissive: 0xffffff, emissiveIntensity: 0.5 } : {}) });
-  farMat.onBeforeCompile = (s) => { // the picture's own edges melt into the haze
-    s.fragmentShader = s.fragmentShader.replace('#include <fog_fragment>', '#include <fog_fragment>\nvec2 ed=min(vMapUv,1.-vMapUv);gl_FragColor.rgb=mix(fogColor,gl_FragColor.rgb,smoothstep(0.,.12,min(ed.x,ed.y)));');
+  farMat.onBeforeCompile = (s) => { // the picture's own edges melt into the sea
+    s.fragmentShader = s.fragmentShader.replace('#include <fog_fragment>', '#include <fog_fragment>\nvec2 ed=min(vMapUv,1.-vMapUv);if(smoothstep(0.,.14,min(ed.x,ed.y))<fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453))discard;');
   };
   const island = new THREE.Mesh(new THREE.PlaneGeometry(HALF.x * 2, HALF.z * 2), farMat);
   island.rotation.x = -Math.PI / 2;
@@ -172,6 +172,13 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
     const c = canvas(PX), g = c.getContext('2d')!, r = random(seed), u = PX / TILE;
     g.fillStyle = dark ? '#1f2c22' : '#4f7038'; // deep green where nothing is built
     g.fillRect(0, 0, PX, PX);
+    for (let i = 0; i < 2400; i++) { // the tops of a forest; streets and lawns are painted over them
+      const k = r();
+      g.fillStyle = dark ? `rgba(${18 + k * 26},${30 + k * 32},${22 + k * 18},.5)` : `rgba(${50 + k * 48},${84 + k * 52},${38 + k * 28},.5)`;
+      g.beginPath();
+      g.arc(r() * PX, r() * PX, 2 + r() * 5, 0, 7);
+      g.fill();
+    }
     g.lineJoin = g.lineCap = 'round';
     for (const [grow, alpha] of [[16, 0.35], [8, 0.45]] as const) { // lawns nearer streets
       g.strokeStyle = dark ? `rgba(46,60,46,${alpha})` : `rgba(116,146,82,${alpha})`;
@@ -260,6 +267,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
       return [k.x, k.y, k.z];
     };
     for (const { p, h, base, kind } of list) {
+      if (kind === 4) continue; // paving: only painted on the ground, and kept clear of trees
       const n = p.length, sd = r(), m: P3 = [h, sd, kind];
       let u = sd * 50;
       for (let i = 0; i < n; i++) {

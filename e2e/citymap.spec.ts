@@ -24,7 +24,8 @@ test("Zorion's own Singapore map draws from the app's own address, in light and 
   await map.scrollIntoViewIfNeeded();
   await expect(map.locator('canvas.city-canvas')).toBeVisible({ timeout: 20_000 });
   outside.length = 0; // until someone has a start, the meetup isn't in Singapore yet and the world map shows
-  await expect(map.getByRole('link', { name: 'Map data © OpenStreetMap' })).toBeVisible();
+  await expect(map.getByRole('link', { name: '© OpenStreetMap' })).toBeVisible();
+  await expect(map.getByRole('link', { name: 'SLA', exact: true })).toBeVisible();
   await expect(map.getByRole('img', { name: 'You', exact: true })).toBeVisible();
   await expect.poll(() => tiles.length, { timeout: 20_000 }).toBeGreaterThan(3);
   // Following the device from light to dark starts the city again, once.

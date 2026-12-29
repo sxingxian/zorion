@@ -2,16 +2,18 @@
 
 Run by hand when the map data changes; the output is committed, so deploys never run this.
 
-    pip install numpy pillow scipy shapely scikit-image
-    python3 scripts/citymap/build.py <folder with buildings_3d.gpkg and roads.gpkg> [land.geojson]
+    pip install numpy pillow shapely
+    python3 scripts/citymap/build.py <folder with buildings_3d.gpkg and roads.gpkg> <NationalMapPolygon.geojson>
 
-Source: OpenStreetMap (ODbL), as packaged in github.com/QHS2020/assets_uam4dtrafficflow, commit 458e8c5, folder singapore/.
-land.geojson is optional: land polygons in longitude/latitude, inland water as holes. Without it the coast is
-estimated from where streets and buildings are (see shore.py), which is close but not exact, and has no reservoirs.
+Sources:
+- Buildings and streets: OpenStreetMap (ODbL), as packaged in github.com/QHS2020/assets_uam4dtrafficflow, commit 458e8c5,
+  folder singapore/.
+- Coast, inland water and runways: the Singapore Land Authority's National Map Polygon, from
+  https://data.gov.sg/datasets/d_29f066d67df3eae91df8a42f443863c8/view (Singapore Open Data Licence).
 
-Tile format (gzip, little endian), one file per square kilometre that has streets or buildings:
+Tile format (gzip, little endian), one file per square kilometre of Singapore, or of Johor where there are streets:
     "ZCT1", u16 buildings, u16 roads, u16 land polygons
-    building: u16 height dm, u16 base dm, u8 kind (0 block, 1 pitched roof, 2 Sultan Mosque), u8 n, n points
+    building: u16 height dm, u16 base dm, u8 kind (0 block, 1 pitched roof, 2 Sultan Mosque, 4 flat paving), u8 n, n points
     road:     u8 width dm, u8 n, n points
     land:     u8 rings, then per ring u16 n, n points (first ring is the outline, the rest are holes)
     point:    i16 x, i16 z in steps of 20 cm; the first from the tile's centre, the rest from the point before
@@ -20,13 +22,12 @@ import gzip, json, math, os, random, shutil, sqlite3, struct, sys
 from collections import defaultdict
 
 import numpy as np
+import shapely
 from PIL import Image, ImageDraw, ImageFilter
-from shapely.geometry import LineString, Polygon, box
+from shapely.geometry import LineString, Polygon, box, shape
 from shapely.ops import unary_union
 from shapely.prepared import prep
 from shapely.strtree import STRtree
-
-from shore import estimated_land
 
 SRC = sys.argv[1]
 OUT = os.path.join(os.path.dirname(__file__), '../../apps/app/public/city/v1')
@@ -90,6 +91,18 @@ def guessed_height(rng, area, kind, x, z):
     return rng.choice([7, 8.5, 10]) if area < 260 else rng.choice([12, 30, 36]) if area < 520 else rng.choice([30, 33, 36, 42]) if area < 2600 else rng.choice([12, 15, 18])
 
 
+def national_map():
+    """Land with its inland water cut out, and the airports' runways, in metres."""
+    layers, home = defaultdict(list), []
+    for f in json.load(open(sys.argv[2]))['features']:
+        if f['geometry']:
+            layers[f['properties']['FOLDERPATH'].split('/')[-1]].append(shapely.transform(shape(f['geometry']), lambda q: (q - [LNG0, LAT0]) * [KX, -KY]).buffer(0))
+            if 'Coastal' in f['properties']['FOLDERPATH'] and 'JOHOR' not in (f['properties']['NAME'] or ''):
+                home.append(layers['Coastal_Outlines'][-1])
+    land = unary_union([g.buffer(0.5) for g in layers['Coastal_Outlines']]).difference(unary_union(layers['Hydrographic']))
+    return land.simplify(1.5).buffer(0), unary_union(layers['Airport_Runway']), unary_union(home)
+
+
 def load_buildings():
     out = []
     for i, (g, h, src, name, kind) in enumerate(sqlite3.connect(f'{SRC}/buildings_3d.gpkg').execute('select geom,height_m,height_source,name,building from buildings order by osm_id')):
@@ -146,7 +159,7 @@ def points(pts, cx, cz):
     return out
 
 
-def write_tiles(buildings, roads, land):
+def write_tiles(buildings, roads, land, runways, home):
     tiles = defaultdict(lambda: ([], []))
     key = lambda x, z: (math.floor(x / TILE), math.floor(z / TILE))
     for b in buildings:
@@ -159,16 +172,26 @@ def write_tiles(buildings, roads, land):
                 for part in getattr(cut, 'geoms', [cut]):
                     if part.geom_type == 'LineString' and part.length > 2:
                         tiles[(i, j)][1].append((r[0], list(part.coords)))
+    x0, z0, x1, z1 = home.bounds
+    for i in range(math.floor(x0 / TILE), math.floor(x1 / TILE) + 1):  # forest and islands with no streets
+        for j in range(math.floor(z0 / TILE), math.floor(z1 / TILE) + 1):
+            if home.intersection(box(i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE)).area > 2000:
+                tiles[(i, j)]
     names, total, largest = [], 0, 0
     for (i, j), (bs, rs) in sorted(tiles.items()):
         cx, cz, square = (i + .5) * TILE, (j + .5) * TILE, box(i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE)
         ground = land.intersection(square)
         polys = [g for g in getattr(ground, 'geoms', [ground]) if g.geom_type == 'Polygon' and g.area > 200]
-        if len(bs) + len(rs) == 0:
+        if len(bs) + len(rs) + len(polys) == 0:
             continue
         body, nr = b'', 0
         for _, _, h, base, style, pts, _ in bs:
             body += struct.pack('<HHBB', round(h * 10), round(base * 10), style, len(pts)) + points(pts, cx, cz)
+        paved = runways.intersection(square)
+        paved = [list(g.simplify(1).exterior.coords)[:-1] for g in getattr(paved, 'geoms', [paved]) if g.geom_type == 'Polygon' and g.area > 100]
+        paved = [q for q in paved if len(q) <= 250]
+        for pts in paved:
+            body += struct.pack('<HHBB', 0, 0, 4, len(pts)) + points(pts, cx, cz)
         for w, pts in rs:
             for k in range(0, len(pts) - 1, 250):
                 s = pts[k:k + 251]
@@ -180,7 +203,7 @@ def write_tiles(buildings, roads, land):
             for q in rr:
                 pts = list(q.coords)[:-1]
                 body += struct.pack('<H', len(pts)) + points(pts, cx, cz)
-        data = gzip.compress(b'ZCT1' + struct.pack('<HHH', len(bs), nr, len(polys)) + body, 9, mtime=0)
+        data = gzip.compress(b'ZCT1' + struct.pack('<HHH', len(bs) + len(paved), nr, len(polys)) + body, 9, mtime=0)
         # Not named .gz: some servers would then unpack it on the way, and the app unpacks it itself.
         open(f'{OUT}/{i}_{j}.zct', 'wb').write(data)
         names.append(f'{i}_{j}')
@@ -189,7 +212,7 @@ def write_tiles(buildings, roads, land):
     return names
 
 
-def overview(buildings, roads, land, night, scale=0.08):
+def overview(buildings, roads, land, runways, night, scale=0.08):
     """The whole island as one picture, for when the camera is far out. The sea is see-through."""
     w, h = int(2 * HALF_X * scale), int(2 * HALF_Z * scale)
     at = lambda pts: [((x + HALF_X) * scale, (z + HALF_Z) * scale) for x, z in pts]
@@ -206,6 +229,8 @@ def overview(buildings, roads, land, night, scale=0.08):
     col = col * (1 - near) + np.array([46, 45, 50] if night else [176, 170, 158]) * near
     im = Image.fromarray(col.clip(0, 255).astype('uint8'))
     d = ImageDraw.Draw(im)
+    for g in getattr(runways, 'geoms', [runways]):
+        d.polygon(at(g.exterior.coords), fill=(52, 52, 58) if night else (158, 156, 152))
     big = lambda k: k.startswith(('motorway', 'trunk', 'primary'))
     if not night:
         r = random.Random(1)
@@ -237,29 +262,26 @@ def overview(buildings, roads, land, night, scale=0.08):
 def main():
     buildings = load_buildings()
     print(len(buildings), 'buildings')
-    raw = [LineString([xy(q) for q in p[0]]) for (g,) in sqlite3.connect(f'{SRC}/roads.gpkg').execute('select geom from roads') for p in rings(g)]
-    if len(sys.argv) > 2:
-        feats = json.load(open(sys.argv[2]))['features']
-        flat = lambda r: [xy(q[:2]) for q in r]
-        land = unary_union([Polygon(flat(p[0]), [flat(h) for h in p[1:]]).buffer(0) for f in feats for p in ([f['geometry']['coordinates']] if f['geometry']['type'] == 'Polygon' else f['geometry']['coordinates'])])
-    else:
-        land = estimated_land([b[6] for b in buildings], raw, xy, HALF_X, HALF_Z)
+    land, runways, home = national_map()
     # No building stands in the water, whatever the coast says.
     edge = land.boundary
     tree = STRtree([b[6] for b in buildings])
     wet = [buildings[k][6].buffer(6) for k in tree.query(edge.buffer(8)) if buildings[k][3] == 0]
-    land = unary_union([land, *wet]).buffer(0).simplify(1.5)
+    land = unary_union([land, *wet]).buffer(0)
     roads = load_roads(land)
     shutil.rmtree(OUT, ignore_errors=True)
     os.makedirs(OUT)
-    names = write_tiles(buildings, roads, land)
+    names = write_tiles(buildings, roads, land, runways, home)
     for night in (False, True):
-        overview(buildings, roads, land, night)
+        overview(buildings, roads, land, runways, night)
     json.dump({'v': 1, 'tiles': names}, open(f'{OUT}/index.json', 'w'), separators=(',', ':'))
     open(f'{OUT}/NOTICE.txt', 'w').write(
         'Map data (c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright\n'
         'These files are a database derived from OpenStreetMap and are available under the Open Database License (ODbL) 1.0,\n'
-        'https://opendatacommons.org/licenses/odbl/1-0/. Some building heights and parts of the coast are estimated.\n')
+        'https://opendatacommons.org/licenses/odbl/1-0/. Some building heights are estimated.\n\n'
+        'The coast, inland water and runways contain information from National Map Polygon (Singapore Land Authority), accessed on\n'
+        '30 December 2026 from https://data.gov.sg/datasets/d_29f066d67df3eae91df8a42f443863c8/view, which is made available under\n'
+        'the terms of the Singapore Open Data Licence version 1.0, https://data.gov.sg/open-data-licence\n')
     print('all files', round(sum(os.path.getsize(f'{OUT}/{f}') for f in os.listdir(OUT)) / 1e6, 2), 'MB')
 
 

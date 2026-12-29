@@ -250,7 +250,9 @@ html, body { overflow-x: hidden; }
 .city-canvas:active { cursor: grabbing; }
 .city-pins { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .city-pins .mk { position: absolute; left: 0; top: 0; }
-.city-credit { position: absolute; right: 8px; bottom: 8px; padding: 3px 8px; border-radius: 999px; background: var(--bg); color: var(--text); font-size: 11px; text-decoration: none; }
+.city-credit { position: absolute; right: 8px; bottom: 8px; padding: 3px 8px; border-radius: 999px; background: var(--bg); color: var(--text); font-size: 11px; }
+.city-credit a { text-decoration: none; }
+.city-credit a:hover { text-decoration: underline; }
 .maploading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
 .mapctl { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 8px; z-index: 2; }
 .mapctl .sq { background: var(--bg); box-shadow: 0 1px 4px rgba(11, 11, 13, 0.18); font-weight: 800; font-size: 13px; }

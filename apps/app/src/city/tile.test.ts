@@ -36,6 +36,13 @@ describe("Zorion's Singapore map", () => {
     for (const [lng, lat] of [[103.9445, 1.3535], [103.743, 1.333], [103.7865, 1.4367], [103.987, 1.357]] as const) expect(open(nameAt(lng, lat)).roads.length, `${lng},${lat}`).toBeGreaterThan(5);
   });
 
+  it('has the reservoirs, the coast and dry land where they should be', () => {
+    const inside = ([x, z]: XZ, ring: XZ[]) => ring.reduce((hit, [ax, az], i) => { const [bx, bz] = ring[(i + 1) % ring.length]!; return az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax ? !hit : hit; }, false);
+    const dry = (lng: number, lat: number) => { const name = nameAt(lng, lat), [cx, cz] = tileCentre(name), [x, z] = toXZ(lng, lat); return open(name).land.some(([outer, ...holes]) => inside([x - cx, z - cz], outer!) && !holes.some((h) => inside([x - cx, z - cz], h))); };
+    for (const [name, lng, lat] of [['MacRitchie Reservoir', 103.824, 1.3449], ['Bedok Reservoir', 103.9252, 1.3427], ['Marina Bay', 103.8563, 1.2846]] as const) expect(dry(lng, lat), name).toBe(false);
+    for (const [name, lng, lat] of [['Tampines', 103.9445, 1.3535], ['Orchard', 103.832, 1.304], ['Gardens by the Bay', 103.8655, 1.2815]] as const) expect(dry(lng, lat), name).toBe(true);
+  });
+
   it('refuses anything that is not a tile', () => {
     expect(() => decodeTile(new TextEncoder().encode('<!doctype html><title>Zorion</title>').buffer as ArrayBuffer)).toThrow('not a map tile');
     expect(() => decodeTile(new ArrayBuffer(0))).toThrow();
