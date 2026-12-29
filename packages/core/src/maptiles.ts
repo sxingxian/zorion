@@ -1,6 +1,7 @@
-// Free map tiles the admin can choose between. Tiles load straight from the service in each person's
-// browser: the service sees their network address and the area they're looking at, nothing else.
-export type TileSourceKey = 'onemap' | 'openfreemap' | 'versatiles' | 'maptoolkit';
+// The maps the admin can choose between. Zorion's own map of Singapore is served with the app. The others load
+// straight from the service in each person's browser: the service sees their network address and the area
+// they're looking at, nothing else.
+export type TileSourceKey = 'zorion' | 'onemap' | 'openfreemap' | 'versatiles' | 'maptoolkit';
 export interface TileSource {
   key: TileSourceKey;
   name: string;
@@ -13,6 +14,7 @@ export interface TileSource {
   origins: string[];
 }
 export const TILE_SOURCES: Record<TileSourceKey, TileSource> = {
+  zorion: { key: 'zorion', name: 'Zorion', note: "Zorion's own 3D city, by day or night. Nothing is loaded from another service. OneMap stands in on devices that can't draw it.", singaporeOnly: true, origins: [] },
   onemap: {
     key: 'onemap', name: 'OneMap', note: 'Singapore Land Authority basemap. 3D buildings from OpenFreeMap.', singaporeOnly: true,
     raster: { tiles: ['https://www.onemap.gov.sg/maps/tiles/Default/{z}/{x}/{y}.png'], tileSize: 256, minzoom: 11, maxzoom: 19, attribution: '<a href="https://www.onemap.gov.sg" target="_blank" rel="noopener">OneMap</a> © contributors | Singapore Land Authority' },
@@ -24,7 +26,7 @@ export const TILE_SOURCES: Record<TileSourceKey, TileSource> = {
 };
 /** OpenFreeMap's vector tiles, used for 3D buildings over a raster basemap. */
 export const BUILDINGS_TILEJSON = 'https://tiles.openfreemap.org/planet';
-export const SG_TILE_CHOICES: TileSourceKey[] = ['onemap', 'openfreemap'];
+export const SG_TILE_CHOICES: TileSourceKey[] = ['zorion', 'onemap', 'openfreemap'];
 export const WORLD_TILE_CHOICES: TileSourceKey[] = ['openfreemap', 'versatiles', 'maptoolkit'];
 export interface MapSettings { sg: TileSourceKey; world: TileSourceKey; backup: TileSourceKey[]; start3d: boolean; buildings: boolean; animate: boolean }
 export const DEFAULT_MAP_SETTINGS: MapSettings = { sg: 'onemap', world: 'openfreemap', backup: ['openfreemap', 'versatiles'], start3d: true, buildings: true, animate: true };

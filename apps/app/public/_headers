@@ -7,3 +7,5 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
 /sw.js
   Cache-Control: no-cache
+/city/v1/*
+  Cache-Control: public, max-age=31536000, immutable
