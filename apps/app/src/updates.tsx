@@ -1,17 +1,15 @@
 import { useEffect, useState } from 'react';
 import { api, useAction } from './lib';
-import { Btn, Field, Note, Oops } from './ui';
+import { Btn, Field, Oops, Row } from './ui';
 
 type M = Record<string, any>;
 
 /** A one-time Telegram link, shown as a button so the browser never blocks it as a pop-up. */
 export function TelegramLink({ url, onCancel }: { url: string; onCancel: () => void }) {
   return (
-    <div className="card stack" style={{ gap: 10 }}>
-      <strong style={{ fontWeight: 800 }}>Open Telegram and press Start</strong>
-      <p className="small">The link works once, for 30 minutes.</p>
+    <div>
+      <Row title="Open Telegram and press Start" meta="The link works once, for 30 minutes."><button type="button" className="pill" onClick={onCancel}>Cancel</button></Row>
       <a className="btn" href={url} target="_blank" rel="noopener noreferrer">Open Telegram</a>
-      <button type="button" className="btn text" onClick={onCancel}>Cancel</button>
     </div>
   );
 }
@@ -22,7 +20,7 @@ export function TelegramLink({ url, onCancel }: { url: string; onCancel: () => v
  * and both are forgotten when the meetup ends or the guest stops them.
  */
 export function Updates({ token, m, setM }: { token: string; m: M; setM: (m: M) => void }) {
-  const [step, setStep] = useState<'closed' | 'choose' | 'email' | 'telegram'>('closed');
+  const [step, setStep] = useState<'closed' | 'email' | 'telegram'>('closed');
   const [email, setEmail] = useState('');
   const [link, setLink] = useState<string | null>(null);
   const [run, busy, error, clear] = useAction();
@@ -37,58 +35,43 @@ export function Updates({ token, m, setM }: { token: string; m: M; setM: (m: M) 
   // Connected Telegram while the link was open: close it.
   useEffect(() => { if (onTelegram && step === 'telegram') { setStep('closed'); setLink(null); } }, [onTelegram, step]);
 
-  const lines = [
-    mine?.confirmed && <div key="e" className="row between" style={{ gap: 10 }}><span className="small" style={{ fontSize: 14 }}>Email: <strong>{mine.address}</strong></span><button type="button" className="btn text" style={{ width: 'auto' }} disabled={busy} onClick={() => post('/email/stop')}>Stop</button></div>,
-    onTelegram && <div key="t" className="row between" style={{ gap: 10 }}><span className="small" style={{ fontSize: 14 }}>Telegram: <strong>on</strong></span><button type="button" className="btn text" style={{ width: 'auto' }} disabled={busy} onClick={() => post('/telegram/stop')}>Stop</button></div>,
-  ].filter(Boolean);
   const pendingEmail = mine && !mine.confirmed;
   const canAddEmail = !mine;
   const canAddTelegram = tgReady && !onTelegram;
-  const label = m.status === 'confirmed' ? 'if the plan changes' : 'when the place is set';
+  const on = !!mine || onTelegram;
+  const stop = (path: string) => <button type="button" className="pill" disabled={busy} onClick={() => post(path)}>Stop</button>;
 
   if (step === 'telegram' && link) return <TelegramLink url={link} onCancel={() => { setLink(null); go('closed'); }} />;
-
   if (step === 'email') {
     return (
-      <form className="card stack" style={{ gap: 10 }} onSubmit={(e) => { e.preventDefault(); if (valid && !busy) run(async () => { setM((await api('POST', `/g/${token}/email`, { email: email.trim() })).meetup); setStep('closed'); }); }}>
-        <Field label="Your email" type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={setEmail} />
+      <form className="stack" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); if (valid && !busy) run(async () => { setM((await api('POST', `/g/${token}/email`, { email: email.trim() })).meetup); setStep('closed'); }); }}>
+        <Field label="Your email" type="email" inputMode="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={setEmail} focus />
+        <p className="m">Only for this meetup. Nobody else sees it.</p>
         <Oops>{error}</Oops>
-        <Btn kind="second" type="submit" busy={busy} disabled={!valid}>Send updates</Btn>
-        <p className="small">Only for this meetup. Nobody else sees it.</p>
-        <button type="button" className="btn text" onClick={() => go('closed')}>Cancel</button>
+        <div className="row"><Btn type="submit" busy={busy} disabled={!valid}>Send updates</Btn><Btn kind="second" onClick={() => go('closed')}>Cancel</Btn></div>
       </form>
     );
   }
-
-  if (step === 'choose') {
+  // Nothing on yet: one row that opens the ways to get them.
+  if (!on && (canAddEmail || canAddTelegram)) {
     return (
-      <div className="card stack" style={{ gap: 10 }}>
-        <strong style={{ fontWeight: 800 }}>Get updates {label}</strong>
-        <div className="row" style={{ gap: 8 }}>
-          {canAddEmail && <Btn kind="second" onClick={() => go('email')}>By email</Btn>}
-          {canAddTelegram && <Btn kind="second" busy={busy} onClick={telegram}>On Telegram</Btn>}
-        </div>
+      <div className="updates">
+        <Row title="Get updates" meta={m.status === 'confirmed' ? 'If the plan changes' : 'When the place is set'}>
+          {canAddTelegram && <button type="button" className="pill" disabled={busy} onClick={telegram}>Telegram</button>}
+          {canAddEmail && <button type="button" className="pill" onClick={() => go('email')}>Email</button>}
+        </Row>
         <Oops>{error}</Oops>
-        <button type="button" className="btn text" onClick={() => go('closed')}>Cancel</button>
       </div>
     );
   }
-
   return (
-    <div className="stack" style={{ gap: 6 }}>
-      {lines.length > 0 && <div className="card stack" style={{ gap: 6 }}>{lines}</div>}
-      {pendingEmail && (
-        <>
-          <Note ok>Check {mine.address} to confirm.</Note>
-          <button type="button" className="btn text" disabled={busy} onClick={() => post('/email/stop')}>Cancel</button>
-        </>
-      )}
+    <div className="updates">
+      {mine?.confirmed && <Row title="Email updates" meta={mine.address}>{stop('/email/stop')}</Row>}
+      {pendingEmail && <Row title="Email updates" meta={`Check ${mine.address} to confirm.`}><button type="button" className="pill" disabled={busy} onClick={() => post('/email/stop')}>Cancel</button></Row>}
+      {onTelegram && <Row title="Telegram updates" meta="On">{stop('/telegram/stop')}</Row>}
+      {on && canAddTelegram && <Row title="Telegram updates" meta="The same updates"><button type="button" className="pill" disabled={busy} onClick={telegram}>Add</button></Row>}
+      {on && canAddEmail && <Row title="Email updates" meta="The same updates"><button type="button" className="pill" onClick={() => go('email')}>Add</button></Row>}
       <Oops>{error}</Oops>
-      {lines.length === 0 && !pendingEmail && (canAddEmail || canAddTelegram) && (
-        <Btn kind="text" onClick={() => (canAddEmail && canAddTelegram ? go('choose') : canAddEmail ? go('email') : telegram())}>{`Get updates ${label}`}</Btn>
-      )}
-      {(lines.length > 0 || pendingEmail) && canAddTelegram && <Btn kind="text" busy={busy} onClick={telegram}>Also on Telegram</Btn>}
-      {lines.length > 0 && canAddEmail && <Btn kind="text" onClick={() => go('email')}>Also by email</Btn>}
     </div>
   );
 }

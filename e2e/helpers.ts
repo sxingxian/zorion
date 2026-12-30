@@ -14,10 +14,9 @@ export async function tap(page: Page, text: string | RegExp): Promise<void> {
   await page.locator('button:visible, a:visible, [role=button]:visible, [role=radio]:visible').filter({ hasText: text }).first().click();
 }
 
-/** Types into the boxed code inputs (sign-in codes, guest codes). */
+/** Types a code into its boxes (sign-in codes, guest codes). The last character sends it. */
 export async function typeCode(page: Page, code: string): Promise<void> {
-  await page.locator('input[aria-label="Character 1"]').click();
-  await page.keyboard.type(code);
+  await page.locator('.codes input').pressSequentially(code);
 }
 
 /** The newest sign-in code "emailed" to this address. The demo keeps emails in memory instead of sending them. */
@@ -27,50 +26,74 @@ export async function emailedCode(page: Page, email: string): Promise<string> {
   return mail.text.match(/\d{6}/)[0];
 }
 
-export async function signIn(page: Page, email: string): Promise<void> {
-  await page.goto(APP);
+/** What only a signed-in host sees: the way to their account, on Home. */
+export const atHome = (page: Page) => page.getByRole('link', { name: 'Account', exact: true });
+
+export async function signIn(page: Page, email: string, open = true): Promise<void> {
+  if (open) await page.goto(APP);
   await page.locator('input[type=email]').fill(email);
   await press(page, 'Continue');
-  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
   await typeCode(page, await emailedCode(page, email));
-  await press(page, 'Sign in');
   // A new account is offered a password once.
   const skip = page.getByRole('button', { name: 'Skip', exact: true });
-  await expect(skip.or(page.getByRole('heading', { name: 'Meetups' }))).toBeVisible();
+  await expect(skip.or(atHome(page))).toBeVisible();
   if (await skip.isVisible()) await skip.click();
-  await expect(page.getByRole('heading', { name: 'Meetups' })).toBeVisible();
+  await expect(atHome(page)).toBeVisible();
+}
+
+/** The guest link shown on the host's screen. */
+export async function linkOn(page: Page): Promise<string> {
+  await expect(page.getByText('Copy link')).toBeVisible();
+  return `http://${(await page.locator('body').innerText()).match(/localhost:5173\/j\/[A-Za-z0-9_-]+/)![0]}`;
+}
+
+export async function addPeople(page: Page, names: string[]): Promise<void> {
+  await press(page, 'Add a person');
+  for (const name of names) {
+    await page.getByLabel('Their name').fill(name);
+    await press(page, 'Add');
+  }
 }
 
 /** Creates a fixed-date meetup, votes as host and shares it. Returns the guest link. */
 export async function hostMeetup(page: Page, invitees: string[]): Promise<string> {
   await tap(page, 'New meetup');
-  await page.getByPlaceholder('Midnight poetry party').fill('Midnight poetry party');
-  await press(page, 'Next');
-  for (const name of invitees) {
-    await page.getByPlaceholder('Add a name').fill(name);
-    await press(page, 'Add');
-  }
+  await page.getByLabel('Name', { exact: true }).fill('Midnight poetry party');
+  await addPeople(page, invitees);
   await press(page, 'Create');
+  await expect(page.getByRole('heading', { name: 'Your vote' })).toBeVisible();
   await tap(page, 'Pizza');
   await tap(page, 'Ramen');
   await press(page, 'Vote');
   await press(page, 'Share');
-  await expect(page.getByText('Copy link')).toBeVisible();
-  const text = await page.locator('body').innerText();
-  return `http://${text.match(/localhost:5173\/j\/[A-Za-z0-9_-]+/)![0]}`;
+  return linkOn(page);
 }
 
 /** A guest in their own browser: picks a name and returns the page and their code. */
 export async function joinAs(browser: Browser, link: string, name: string, at = { latitude: 1.305, longitude: 103.83 }): Promise<{ page: Page; code: string }> {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ['geolocation'], geolocation: at });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ['geolocation'], geolocation: at, reducedMotion: 'reduce' });
   const page = await ctx.newPage();
   await page.goto(link);
-  await tap(page, name);
-  await tap(page, `I'm ${name}`);
-  await expect(page.getByText('Keep this code')).toBeVisible();
-  const code = (await page.locator('input').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value))).join('');
+  await page.getByRole('radio', { name, exact: true }).click();
+  await press(page, `I'm ${name}`);
+  await expect(page.getByText('Your code')).toBeVisible();
+  return { page, code: (await page.locator('[data-code]').innerText()).trim() };
+}
+
+/** A guest's first screen: the reply, where they start from, and on to the food vote. */
+export async function reply(page: Page, answer: 'Going' | 'Maybe'): Promise<void> {
+  await page.getByRole('radio', { name: answer }).click();
+  await press(page, 'Use my location');
+  await expect(page.getByText('From your location')).toBeVisible();
   await press(page, 'Continue');
-  return { page, code };
+  await expect(page.getByRole('heading', { name: 'Your vote' })).toBeVisible();
+}
+/** Votes for these foods. */
+export async function voteFor(page: Page, ...foods: string[]): Promise<void> {
+  for (const f of foods) await tap(page, f);
+  await press(page, 'Vote');
+  await expect(page.getByRole('heading', { name: /^(You're in|That's everyone)$/ })).toBeVisible();
 }
 
 /** A 6-digit authenticator code for a base32 key (RFC 6238, 30 seconds, SHA-1). */
@@ -115,13 +138,13 @@ export async function telegramTo(page: Page, chatId: number): Promise<Array<{ su
 export async function expectRoomBetween(page: Page, where: string) {
   await page.waitForTimeout(500);
   const found = await page.evaluate(() => {
-    const sel = 'button, a, input, select, textarea, [class*="card"], .switch, .confirm, .chip, .note, .pick, .opt, .kpi, .box, .panel, .banner, .tile, .chips, .grid2 > *';
+    const sel = 'button, a, input, select, textarea, [class*="card"], .switch, .confirm, .chip, .note, .pick, .opt, .kpi, .box, .panel, .banner, .tile, .chips, .grid2 > *, .copyrow, .consent';
     const framed = (e: Element) => {
       const cs = getComputedStyle(e); const r = e.getBoundingClientRect();
       if (r.width < 8 || r.height < 8 || cs.visibility === 'hidden' || cs.display === 'none') return false;
       return parseFloat(cs.borderTopWidth) > 0 || parseFloat(cs.borderBottomWidth) > 0 || (cs.backgroundColor !== 'rgba(0, 0, 0, 0)' && cs.backgroundColor !== 'transparent') || cs.boxShadow !== 'none';
     };
-    const skip = '.seg button, .dpperiods button, .dpday, .maplibregl-map, .mapwrap, .tbl, nav, .pager, .list > *, .person, .actions';
+    const skip = '.seg button, .parts, .days, .stage, .city-credit, .head, .tbl, nav, .pager, .list > *, .r, .actions';
     // With a dialog open, only what is in it counts: the page underneath is covered.
     const root = document.querySelector('[role=dialog][aria-modal=true]') ?? document;
     const els = [...root.querySelectorAll(sel)].filter((e) => framed(e) && !e.closest(skip));

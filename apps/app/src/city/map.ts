@@ -1,19 +1,30 @@
-// Zorion's own 3D map of Singapore, loaded only when a map is on screen. The city comes from this app's own address
-// (/city/v1), so no map service sees who is looking or where. It has the same controls as map3d.ts, which takes
-// over (through onFail) on a device that can't draw it.
+// The stage behind every screen: Zorion's own 3D Singapore, one camera and one ring of light. Between meetups it
+// looks over Kampong Glam; for a meetup in Singapore it flies to the crew's own streets and becomes the map. The city
+// comes from this app's own address (/city/v1), so no map service sees who is looking or where.
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import type { MapSettings } from '@zorion/core';
-import { framed, marks, type Mark, reducedMotion } from '../mapmarks';
-import type { MapData } from '../meetupmap';
+import { type MapData, type Mark, framed, marks, reducedMotion } from '../mapmarks';
+import { createRing } from './ring';
 import { type TileModel, createWorld } from './scene';
 import { HALF, type XZ, decodeTile, tileCentre, tilesUnder, toXZ } from './tile';
 
 const FILES = '/city/v1';
 const PITCH = (55 * Math.PI) / 180; // from straight down, as in map3d.ts
 const TURN = (18 * Math.PI) / 180;
-const DETAIL_TO = 1500; // further out than this (15 km), the island picture stands in for buildings
-const MOST_TILES = 40;
+const DETAIL_TO = 2400; // further out than this (24 km), the island picture stands in for buildings
+const MOST_TILES = 64;
+const REST_AFTER = 45_000;
+
+// Where the ring stands when no meetup's own streets are on show: Kampong Glam, with the bay behind it.
+const HOME = toXZ(103.858584, 1.300923);
+export type View = 'hero' | 'new' | 'vote';
+const PIG = 21; // how tall Zorion and his ring stand, as the camera sees them
+const VIEWS: Record<View, { turn: number; up: number; far: number; y: number }> = {
+  hero: { turn: Math.PI + 0.3, up: 0.155, far: 96, y: 9.5 },
+  new: { turn: Math.PI + 0.5, up: 0.34, far: 120, y: 8 },
+  vote: { turn: Math.PI + 0.35, up: 0.42, far: 84, y: 8 },
+};
 
 let list: Promise<ReadonlySet<string>> | undefined;
 const tileList = () => (list ??= fetch(`${FILES}/index.json`).then((r) => (r.ok ? (r.json() as Promise<{ tiles: string[] }>) : Promise.reject(new Error(`map list: ${r.status}`)))).then((j) => new Set(j.tiles)).catch((e: unknown) => { list = undefined; throw e; }));
@@ -24,21 +35,38 @@ async function loadTile(name: string, signal: AbortSignal) {
   return decodeTile(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
 }
 
-/** Whether this device can draw it: WebGL 2, and built-in gzip (Safari 16.4 and later). */
+/** Whether this device can draw it: WebGL 2, built-in gzip (Safari 16.4 and later), and no request to save data. */
 export const canDraw = (): boolean => {
-  if (typeof DecompressionStream === 'undefined') return false;
+  if (typeof DecompressionStream === 'undefined' || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return false;
   const gl = document.createElement('canvas').getContext('webgl2');
   gl?.getExtension('WEBGL_lose_context')?.loseContext();
   return !!gl;
 };
 
-export function createMap(container: HTMLElement, first: MapData, settings: MapSettings, opts: { compact?: boolean; dark?: boolean; onFail: () => void }) {
-  let data = first;
+/** The part of the screen that nothing covers, in pixels. */
+export interface Room { x: number; y: number; w: number; h: number }
+export interface Shot {
+  view: View;
+  /** Segments in the ring, and how many are lit. */
+  people: number;
+  lit: number;
+  /** The crew map. When set, it takes the place of the view. */
+  map: MapData | null;
+  /** Places with a column of light. */
+  picks: readonly string[];
+  room: Room;
+  /** Another map is in front, so nothing needs drawing. */
+  covered?: boolean;
+}
+
+export function createCity(container: HTMLElement, first: Shot, settings: MapSettings, opts: { dark: boolean; gold: boolean; onReady: () => void; onMoved: (moved: boolean) => void; onFail: () => void }) {
+  let shot = first;
+  let data = first.map;
   let three = settings.start3d;
   let dead = false;
   const still = reducedMotion();
   const animate = settings.animate && !still;
-  const dark = !!opts.dark;
+  const dark = opts.dark;
   const accent = getComputedStyle(container).getPropertyValue('--accent').trim() || '#ffa6fc';
   const stop = new AbortController();
   const fail = () => { if (!dead) opts.onFail(); };
@@ -52,45 +80,69 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
   canvas.className = 'city-canvas';
   const pins = document.createElement('div');
   pins.className = 'city-pins';
-  // Both licences ask for this to be visible; the second page names the National Map and its licence.
-  const credit = document.createElement('div');
-  credit.className = 'city-credit';
-  const link = (href: string, textContent: string) => Object.assign(document.createElement('a'), { href, textContent, target: '_blank', rel: 'noopener' });
-  credit.append('Map data ', link('https://www.openstreetmap.org/copyright', '© OpenStreetMap'), ', ', link(`${FILES}/NOTICE.txt`, 'SLA'));
-  container.append(canvas, pins, credit);
+  container.append(canvas, pins);
   canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); fail(); }, { signal: stop.signal });
 
   const world = createWorld(renderer, dark);
   const { scene } = world;
+  const ring = createRing(scene, { dark, gold: opts.gold, color: accent, still, changed: () => { dirty = true; kick(); } });
   const camera = new THREE.PerspectiveCamera(30, 1, 1, 4000);
   const controls = new MapControls(camera, canvas);
   Object.assign(controls, { enableDamping: !still, dampingFactor: 0.12, minDistance: 40, maxDistance: 7000, maxPolarAngle: 1.36, zoomToCursor: true });
-  if (opts.compact) { // one finger scrolls the page; two move the map
-    controls.touches.ONE = null;
-    canvas.style.touchAction = 'pan-y';
-    canvas.addEventListener('wheel', (e) => { controls.enableZoom = e.ctrlKey || e.metaKey; }, { capture: true, passive: true, signal: stop.signal });
-  }
 
   // ---------- the camera ----------
   const view = new THREE.Spherical(), offset = new THREE.Vector3();
-  let move: { t: number; from: THREE.Spherical; to: THREE.Spherical; a: THREE.Vector3; b: THREE.Vector3 } | null = null;
-  const goal = { at: new THREE.Vector3(), view: new THREE.Spherical(300, PITCH, TURN) };
+  const focus = { x: 0.5, y: 0.5 }; // where on screen the camera's target sits: the middle of the room left by the page
+  interface Aim { at: THREE.Vector3; view: THREE.Spherical; x: number; y: number }
+  const goal: Aim = { at: new THREE.Vector3(), view: new THREE.Spherical(300, PITCH, TURN), x: 0.5, y: 0.5 };
+  let move: { t: number; time: number; climb: number; from: Aim } | null = null;
+  let weak = false; // this device can't keep up, so the camera cuts from place to place
+  let touched = false; // moved by hand, so the view is left alone until something changes or Recentre is pressed
   const place = (at: THREE.Vector3, v: THREE.Spherical) => { controls.target.copy(at); camera.position.setFromSpherical(v).add(at); camera.lookAt(at); dirty = true; };
-  controls.addEventListener('start', () => { move = null; });
+  const setTouched = (v: boolean) => { if (v !== touched) { touched = v; opts.onMoved(v); } };
+  controls.addEventListener('start', () => { move = null; setTouched(true); });
   controls.addEventListener('change', () => { dirty = true; });
   function go(smooth: boolean) {
-    if (!smooth || still) { move = null; place(goal.at, goal.view); return; }
-    move = { t: 0, from: new THREE.Spherical().setFromVector3(offset.copy(camera.position).sub(controls.target)), to: goal.view.clone(), a: controls.target.clone(), b: goal.at.clone() };
+    setTouched(false);
+    if (!smooth || still || weak) { move = null; Object.assign(focus, { x: goal.x, y: goal.y }); place(goal.at, goal.view); return; }
+    const from = { at: controls.target.clone(), view: new THREE.Spherical().setFromVector3(offset.copy(camera.position).sub(controls.target)), ...focus };
+    // Across the city the camera climbs on the way, so the trip reads as a flight and not a blur of streets.
+    const far = from.at.distanceTo(goal.at), climb = Math.min(6, far / Math.max(200, from.view.radius + goal.view.radius));
+    move = { t: 0, time: climb > 0.5 ? 1.9 : 0.9, climb: climb > 0.5 ? climb : 0, from };
     dirty = true;
   }
+  const tween = new THREE.Spherical();
+  function fly(dt: number) {
+    if (!move) return;
+    move.t = Math.min(1, move.t + dt / move.time);
+    const { from, climb, t } = move, e = climb ? t * t * (3 - 2 * t) : 1 - (1 - t) ** 3;
+    const turn = Math.atan2(Math.sin(goal.view.theta - from.view.theta), Math.cos(goal.view.theta - from.view.theta));
+    tween.set(from.view.radius * (goal.view.radius / from.view.radius) ** e * (1 + climb * Math.sin(Math.PI * e)), from.view.phi + (goal.view.phi - from.view.phi) * e, from.view.theta + turn * e);
+    focus.x = from.x + (goal.x - from.x) * e;
+    focus.y = from.y + (goal.y - from.y) * e;
+    place(offset.lerpVectors(from.at, goal.at, e).clone(), tween);
+    if (t === 1) move = null;
+  }
 
-  /** The closest view, at the current tilt, that keeps every point clear of the edges. */
-  function frame(points: [number, number][]) {
+  /** Where the camera should be for this shot. */
+  function aim() {
+    const { x, w } = shot.room, label = data?.dest?.kind === 'place' ? 52 : 0, y = shot.room.y + label, h = shot.room.h - label; // the place's pin and name stand above its spot
+    goal.x = (x + w / 2) / size.w;
+    goal.y = (y + h / 2) / size.h;
+    if (data) { frame(framed(data), w, h); return; }
+    const v = VIEWS[shot.view], wide = size.w / size.h > 1.2;
+    // Step back when the page leaves little room, so Zorion stands whole in what's left.
+    const fits = (PIG * size.h) / (2 * Math.tan((camera.fov * Math.PI) / 360) * Math.max(40, h - 28));
+    goal.at.set(HOME[0], v.y, HOME[1]);
+    goal.view.set(Math.min(240, Math.max(v.far * (wide ? 0.82 : 1), fits)), Math.PI / 2 - v.up, v.turn);
+  }
+  /** The closest view, at the current tilt, that keeps every point inside the room. */
+  function frame(points: [number, number][], w: number, h: number) {
     if (!points.length) return;
     const at = points.map(([lng, lat]) => { const [x, z] = toXZ(lng, lat); return new THREE.Vector3(x, 0, z); });
-    const box = new THREE.Box3().setFromPoints(at), mid = box.getCenter(new THREE.Vector3()), eye = new THREE.PerspectiveCamera(camera.fov, camera.aspect), p = new THREE.Vector3();
+    const box = new THREE.Box3().setFromPoints(at), mid = box.getCenter(new THREE.Vector3()), eye = new THREE.PerspectiveCamera(camera.fov, size.w / size.h), p = new THREE.Vector3();
     const v = new THREE.Spherical(1, three ? PITCH : 0.001, three ? TURN : 0);
-    const pad = opts.compact ? 40 : 64, [mx, my] = [1 - (2 * pad) / Math.max(size.w, pad * 3), 1 - (2 * pad) / Math.max(size.h, pad * 3)];
+    const [mx, my] = [Math.max(0.12, (w - 2 * Math.min(64, w * 0.14)) / size.w), Math.max(0.06, (h - 2 * Math.min(64, h * 0.2)) / size.h)];
     let lo = 110, hi = 7000;
     for (let i = 0; i < 24; i++) {
       v.radius = Math.sqrt(lo * hi);
@@ -106,6 +158,20 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
     goal.view.copy(v);
   }
 
+  // Away from the map, a sideways drag walks around the ring; up and down still scrolls the page.
+  let drag: number | null = null;
+  canvas.addEventListener('pointerdown', (e) => { if (!data) { drag = e.clientX; canvas.setPointerCapture(e.pointerId); } }, { signal: stop.signal });
+  canvas.addEventListener('pointermove', (e) => {
+    if (drag === null) return;
+    move = null;
+    view.setFromVector3(offset.copy(camera.position).sub(controls.target));
+    view.theta -= (e.clientX - drag) * 0.005;
+    drag = e.clientX;
+    place(controls.target.clone(), view);
+    kick();
+  }, { signal: stop.signal });
+  for (const end of ['pointerup', 'pointercancel'] as const) canvas.addEventListener(end, () => { drag = null; }, { signal: stop.signal });
+
   // ---------- routes and rough areas ----------
   // Drawn over the buildings (faintly) and on the street (clearly), at the same thickness on screen however far out.
   const over = new THREE.Group(), px = { value: 0.1 };
@@ -115,9 +181,9 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
     over.clear();
     const add = (g: THREE.BufferGeometry, m: THREE.Material, y: number, order: number) => { const o = new THREE.Mesh(g, m); o.position.y = y; o.renderOrder = order; o.frustumCulled = false; over.add(o); return o; };
     const plain = new THREE.Color(dark ? '#f5f5f7' : '#26252c');
-    for (const p of data.people) {
+    for (const p of (data?.people ?? [])) {
       if (p.kind !== 'rough') continue;
-      const [x, z] = toXZ(p.lng, p.lat), r = data.roughRadius / 10;
+      const [x, z] = toXZ(p.lng, p.lat), r = data!.roughRadius / 10;
       const g = new THREE.CircleGeometry(r, 56).rotateX(-Math.PI / 2).translate(x, 0, z);
       add(g, new THREE.ShaderMaterial({
         transparent: true, depthTest: false, uniforms: { c: { value: plain }, px, r: { value: r } },
@@ -125,7 +191,7 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
         fragmentShader: 'uniform vec3 c;uniform float px,r;varying vec2 q;void main(){float d=length(q),e=1.-2.2*px/r,dash=step(.4,fract(atan(q.y,q.x)*28./6.2832));gl_FragColor=vec4(c,max(.13,step(e,d)*dash*.75));}',
       }), 0.4, 3);
     }
-    data.routes.forEach((route, n) => {
+    data?.routes.forEach((route, n) => {
       if (route.line.length < 2) return;
       const you = route.kind === 'you', line = route.line.map(([lng, lat]) => toXZ(lng, lat)), pos: number[] = [], off: number[] = [], ds: number[] = [], idx: number[] = [];
       let d = 0;
@@ -158,8 +224,13 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
   let shown: Mark[] = [];
   function markers() {
     shown.forEach((m) => m.el.remove());
-    shown = marks(data);
+    shown = data ? marks(data, true) : [];
     pins.append(...shown.map((m) => m.el));
+    dirty = true;
+  }
+  function picked() {
+    for (const m of shown) if (m.place) m.el.classList.toggle('on', shot.picks.includes(m.place));
+    ring.setColumns((data?.places ?? []).filter((p) => shot.picks.includes(p.id)).map((p) => toXZ(p.lng, p.lat)));
     dirty = true;
   }
   const spot = new THREE.Vector3();
@@ -182,11 +253,12 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
   const drop = (name: string) => { const t = tiles.get(name); if (t?.model) { scene.remove(t.model.group); t.model.dispose(); } tiles.delete(name); };
   let wanted: string[] = [];
   const ray = new THREE.Vector3();
-  /** The ground on screen, as a grid of points; past the horizon and beyond the haze are left out. */
+  /** The ground on screen, as a grid of points. What the page covers, what's past the horizon and what's beyond the haze are left out. */
   function onGround(): XZ[] {
-    const out: XZ[] = [], { x, y, z } = camera.position, most = view.radius * 2.3;
-    for (let i = -7; i <= 7; i++) for (let j = -7; j <= 7; j++) {
-      ray.set(i / 6.5, j / 6.5, 0.5).unproject(camera).sub(camera.position).normalize();
+    const out: XZ[] = [], { x, y, z } = camera.position, most = Math.max(460, view.radius * 2.3), { room } = shot;
+    const left = room.x ? (room.x - 210) / size.w : 0, end = room.x ? 1 : Math.min(1, (room.y + room.h + 60) / size.h);
+    for (let i = -1; i <= 15; i++) for (let j = -1; j <= 41; j++) { // close rows: near the horizon one step is a long way
+      ray.set((left + ((1 - left) * i) / 14) * 2 - 1, 1 - ((end * j) / 40) * 2, 0.5).unproject(camera).sub(camera.position).normalize();
       if (ray.y > -0.02) continue;
       const t = -y / ray.y;
       if (t < most) out.push([x + ray.x * t, z + ray.z * t]);
@@ -244,32 +316,34 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
     Object.assign(size, { w, h });
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    camera.updateProjectionMatrix();
     dirty = true;
   }
-  let dirty = true, raf = 0, last = 0, drawn = 0, onScreen = true, settled = '', slow = 0;
-  let ambient = animate; // traffic and routes keep moving; dropped on a device that can't keep up
+  let dirty = true, raf = 0, last = 0, drawn = 0, settled = '', slow = 0, ready = false;
+  let ambient = animate; // traffic, routes and the pig keep moving; dropped on a device that can't keep up
+  let restAt = 0; // and rested when nobody has touched the screen for a while, to spare the battery
+  const wake = () => { restAt = performance.now() + REST_AFTER; kick(); };
   function draw() {
     view.setFromVector3(offset.copy(camera.position).sub(controls.target));
     camera.near = Math.max(1, view.radius * 0.05);
     camera.far = view.radius * 3 + 3200;
-    camera.updateProjectionMatrix();
+    camera.setViewOffset(size.w, size.h, (0.5 - focus.x) * size.w, (0.5 - focus.y) * size.h, size.w, size.h);
     px.value = (2 * view.radius * Math.tan((camera.fov * Math.PI) / 360)) / size.h;
+    const hub = data?.dest?.kind === 'place' ? data.dest : data?.middle, k = Math.max(1, view.radius / 260);
+    ring.root.visible = !data || !!hub;
+    if (hub) ring.place(...toXZ(hub.lng, hub.lat), k * 0.8); else ring.place(...HOME, 1);
+    ring.sizeColumns(Math.max(0.6, view.radius / 260));
     world.follow(camera, controls.target, view.radius);
     renderer.render(scene, camera);
     pin();
   }
   function tick(now: number) {
     raf = 0;
-    if (dead || !onScreen || document.hidden) return;
+    if (dead || document.hidden || shot.covered) return;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    if (move) {
-      move.t = Math.min(1, move.t + dt / 0.9);
-      const e = 1 - (1 - move.t) ** 3, turn = Math.atan2(Math.sin(move.to.theta - move.from.theta), Math.cos(move.to.theta - move.from.theta));
-      place(offset.lerpVectors(move.a, move.b, e).clone(), new THREE.Spherical(move.from.radius * (move.to.radius / move.from.radius) ** e, move.from.phi + (move.to.phi - move.from.phi) * e, move.from.theta + turn * e));
-      if (move?.t === 1) move = null;
-    } else {
+    const lively = ambient && now < restAt;
+    if (move) fly(dt);
+    else if (data) {
       controls.target.set(Math.min(HALF.x, Math.max(-HALF.x, controls.target.x)), 0, Math.min(HALF.z, Math.max(-HALF.z, controls.target.z)));
       controls.update();
     }
@@ -281,33 +355,45 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
       if (t.rise === 1) world.shadowsChanged();
       dirty = true;
     }
-    const where = `${Math.round(controls.target.x / 12)},${Math.round(controls.target.z / 12)},${Math.round(Math.log(view.radius || 1) * 8)},${Math.round(view.theta * 5)}`;
-    if (where !== settled && have.size) { settled = where; view.setFromVector3(offset.copy(camera.position).sub(controls.target)); choose(); }
+    const where = `${Math.round(controls.target.x / 12)},${Math.round(controls.target.z / 12)},${Math.round(Math.log(view.radius || 1) * 8)},${Math.round(view.theta * 5)},${Math.round(focus.y * 6)},${size.w}x${size.h}`;
+    // Streets passed over on a long flight aren't worth fetching.
+    if (where !== settled && have.size && size.w > 1 && !(move?.climb && move.t < 0.75)) { settled = where; draw(); choose(); }
+    if (!ready && have.size && size.w > 1 && !queue.length && (built >= 6 || (!loading && !move))) { ready = true; opts.onReady(); }
     // Moving the map draws every frame; traffic alone is fine at 30 a second and is kinder to batteries.
-    if (dirty || (ambient && now - drawn > 32)) {
-      if (ambient) world.time.value += Math.min(0.1, (now - drawn) / 1000);
-      dirty = false;
+    if (dirty || (lively && now - drawn > 32)) {
+      const since = drawn ? Math.min(0.1, (now - drawn) / 1000) : 0;
+      if (lively) world.time.value += since;
+      dirty = ring.step(since);
       draw();
-      // Too slow for a while: less sharp first, then no idle animation.
-      if (!queue.length && drawn) slow = now - drawn > 55 ? slow + 1 : Math.max(0, slow - 0.5);
-      if (slow > 14) { slow = 0; if (density > 1) { density = Math.max(1, density - 0.5); renderer.setPixelRatio(density); resize(); } else ambient = false; }
+      // Too slow for a while: less sharp first, then no idle animation and no flights between screens.
+      if (!queue.length && drawn) slow = now - drawn > 250 ? slow + 5 : now - drawn > 55 ? slow + 1 : Math.max(0, slow - 0.5);
+      if (slow > 14) { slow = 0; if (density > 1) { density = Math.max(1, density - 0.5); renderer.setPixelRatio(density); resize(); } else { ambient = false; weak = true; } }
       drawn = now;
-    } else if (!ambient) drawn = 0;
-    if (ambient || dirty || move || queue.length || loading || controls.enableDamping) kick();
+    } else if (!lively) drawn = 0;
+    if (lively || dirty || move || queue.length || loading || (data && now < restAt)) kick();
   }
-  const kick = () => { if (!raf && !dead && onScreen && !document.hidden) raf = requestAnimationFrame(tick); };
+  const kick = () => { if (!raf && !dead && !document.hidden && !shot.covered) { if (!drawn) last = performance.now(); raf = requestAnimationFrame(tick); } };
 
-  const sized = new ResizeObserver(() => { const before = size.w; resize(); if (before === 1) go(false); kick(); });
+  function apply(smooth: boolean) {
+    controls.enabled = !!data;
+    canvas.style.touchAction = data ? 'none' : 'pan-y';
+    ring.set(shot.people, shot.lit);
+    ring.setPig(!data);
+    ring.face(data ? 0 : Math.PI);
+    aim();
+    go(smooth);
+    wake();
+  }
+  const sized = new ResizeObserver(() => { const before = size.w; resize(); aim(); if (before === 1 || !touched) go(before !== 1); kick(); });
   sized.observe(container);
-  const seen = new IntersectionObserver(([e]) => { onScreen = !!e?.isIntersecting; kick(); });
-  seen.observe(container);
-  document.addEventListener('visibilitychange', kick, { signal: stop.signal });
+  document.addEventListener('visibilitychange', wake, { signal: stop.signal });
+  for (const e of ['pointerdown', 'keydown', 'wheel', 'scroll'] as const) window.addEventListener(e, wake, { passive: true, signal: stop.signal });
 
   resize();
-  frame(framed(data));
-  go(false);
   markers();
   overlays();
+  picked();
+  apply(false);
   tileList().then((names) => { have = names; settled = ''; kick(); }).catch(fail);
   new THREE.TextureLoader().load(`${FILES}/${dark ? 'night' : 'day'}.webp`, (t) => {
     if (dead) { t.dispose(); return; }
@@ -317,27 +403,36 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
     dirty = true;
     kick();
   });
-  kick();
 
   return {
-    update(next: MapData) { data = next; markers(); overlays(); frame(framed(data)); go(true); kick(); },
-    set3d(on: boolean) { three = on; view.setFromVector3(offset.copy(camera.position).sub(controls.target)); goal.at.copy(controls.target); goal.view.set(view.radius, on ? PITCH : 0.001, on ? TURN : 0); go(true); kick(); },
-    recentre() { frame(framed(data)); go(true); kick(); },
+    show(next: Shot) {
+      const before = shot, was = data;
+      shot = next;
+      data = next.map;
+      if (data !== was) { markers(); overlays(); }
+      if (data !== was || before.picks.join() !== next.picks.join()) picked();
+      const [a, b] = [before.room, next.room], shifted = Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.w - b.w) + Math.abs(a.h - b.h) > 8;
+      if (data !== was || (!data && before.view !== next.view) || (shifted && !touched)) { apply(true); return; }
+      ring.set(next.people, next.lit);
+      dirty = true;
+      wake();
+    },
+    set3d(on: boolean) { three = on; view.setFromVector3(offset.copy(camera.position).sub(controls.target)); goal.at.copy(controls.target); goal.view.set(view.radius, on ? PITCH : 0.001, on ? TURN : 0); go(true); wake(); },
+    recentre() { aim(); go(true); wake(); },
     destroy() {
       dead = true;
       stop.abort();
       cancelAnimationFrame(raf);
       sized.disconnect();
-      seen.disconnect();
       controls.dispose();
       for (const name of [...tiles.keys()]) drop(name);
       for (const o of over.children as THREE.Mesh[]) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+      ring.dispose();
       world.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();
       pins.remove();
-      credit.remove();
     },
   };
 }

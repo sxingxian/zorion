@@ -1,6 +1,7 @@
-import { type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ART, AVATAR_ART, AVATAR_VIEWBOX, type Avatar, ICONS } from '@zorion/core';
 import { Link, Look, api, openPro, useConfig } from './lib';
+import { MapCredit, setDeckTop } from './stage';
 
 const svg = (inner: string, viewBox: string, size: number, ratio = 1, label?: string) => (
   <svg viewBox={viewBox} width={size} height={Math.round(size * ratio)} style={{ flex: 'none' }} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} dangerouslySetInnerHTML={{ __html: inner }} />
@@ -26,174 +27,180 @@ export const Check = ({ size = 18 }: { size?: number }) => line('M5 12.5 L10 17.
 export const Chevron = () => line('M9 5 L16 12 L9 19', 18);
 export const Plus = () => line('M12 5 V19 M5 12 H19', 18);
 export const Back = () => line('M15 5 L8 12 L15 19', 20);
+export const Pencil = () => line('M4 20h4L19 9l-4-4L4 16v4z M13.5 6.5l4 4', 20, 2.2);
+export const Bin = () => line('M5 7 H19 M9.5 7 V4.5 H14.5 V7 M7 7 L8 20 H16 L17 7 M10.5 11 V16 M13.5 11 V16', 20, 2);
+export const Minus = () => line('M6 12 H18', 20, 2.6);
 export const Cross = () => line('M6 6 L18 18 M18 6 L6 18', 18);
 
-/** A host's pig: the picture they picked in Account. It bobs gently; the one being picked wiggles. */
-export function Pig({ avatar, size = 40, motion = 'bob', label, delay = 0 }: { avatar?: string | null; size?: number; motion?: 'bob' | 'wiggle' | 'none'; label?: string; delay?: number }) {
+/** A host's pig: the picture they picked in Account. The one being picked wiggles. */
+export function Pig({ avatar, size = 40, motion = 'none', label, delay = 0, ringed }: { avatar?: string | null; size?: number; motion?: 'bob' | 'wiggle' | 'none'; label?: string; delay?: number; ringed?: boolean }) {
   const art = AVATAR_ART[(avatar as Avatar) in AVATAR_ART ? (avatar as Avatar) : 'chef'];
   return (
-    <span className="pig" style={{ width: size, height: size }} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
+    <span className={`pig ${ringed ? 'ringed' : ''}`} style={{ width: size, height: size }} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
       <svg viewBox={AVATAR_VIEWBOX} width={Math.round(size * 0.86)} height={Math.round(size * 0.86)} className={motion === 'none' ? undefined : motion} style={{ animationDelay: `${delay}ms` }} dangerouslySetInnerHTML={{ __html: art }} />
     </span>
   );
 }
 
-/** Where the meetup is up to. Hosts: Invite, (Date), Food, Place, Confirmed. Guests: Reply, (Date), Food, Place, Confirmed. */
-export function Steps({ names, current }: { names: string[]; current: number }) {
+/** The ring of light, drawn flat: one segment per person, the first `lit` of them on. */
+export function Ring({ people, lit, size, stroke = 4 }: { people: number; lit: number; size: number | string; stroke?: number }) {
+  const n = Math.max(1, people), r = 45 - stroke / 2, each = 1000 / n, gap = n > 1 ? Math.min(26, each * 0.25) : 0, on = Math.min(lit, n);
+  const dash = (k: number) => (k ? `${Array(k).fill(`${each - gap} ${gap}`).join(' ')} 0 2000` : '0 2000');
+  return (
+    <svg className="ring" viewBox="0 0 90 90" width={size} height={size} strokeWidth={stroke} aria-hidden="true">
+      <circle cx="45" cy="45" r={r} stroke="var(--off)" pathLength={1000} strokeDasharray={dash(n)} />
+      <circle cx="45" cy="45" r={r} stroke="var(--lit)" pathLength={1000} strokeDasharray={dash(on)} />
+    </svg>
+  );
+}
+
+// ---------- the frame of every screen: a header over the city, and a deck of content under it ----------
+export interface StepsAt { names: string[]; current: number }
+function Steps({ names, current }: StepsAt) {
   return (
     <ol className="steps" aria-label={`Step ${current + 1} of ${names.length}: ${names[current]}`}>
       {names.map((n, i) => <li key={n} className={i < current ? 'done' : i === current ? 'now' : ''} aria-current={i === current ? 'step' : undefined}><i /><span>{n}</span></li>)}
     </ol>
   );
 }
-export const hostSteps = (dateVote: boolean) => (dateVote ? ['Invite', 'Date', 'Food', 'Place', 'Confirmed'] : ['Invite', 'Food', 'Place', 'Confirmed']);
-export const guestSteps = (dateVote: boolean) => (dateVote ? ['Reply', 'Date', 'Food', 'Place', 'Confirmed'] : ['Reply', 'Food', 'Place', 'Confirmed']);
+export const hostSteps = ['Invite', 'Food', 'Place', 'Confirmed'];
+export const guestSteps = (dateVote: boolean) => [dateVote ? 'Dates' : 'Reply', 'Food', 'Place', 'Confirmed'];
 
-/** The bottom buttons of a screen. Stick to the bottom on a phone, sit after the content on a desktop. */
-export const Actions = ({ children }: { children: ReactNode }) => <div className="actions">{children}</div>;
-
-/** A small "Pro" tag that opens the Pro sheet. */
-export const ProTag = () => <button type="button" className="chip pro" onClick={(e) => { e.stopPropagation(); openPro(); }}>Pro</button>;
-
-export function Header({ title, sub, back, onBack, steps, right }: { title: ReactNode; sub?: ReactNode; back?: string; onBack?: () => void; steps?: { names: string[]; current: number }; right?: ReactNode }) {
+/** Zorion's name on the left, for the screens that aren't about one meetup. */
+export const Brand = ({ to, children }: { to?: string; children?: ReactNode }) => {
+  const inner = <><Mascot size={36} /><b>Zorion</b></>;
+  return <header className="head">{to ? <Link to={to} className="brand" aria-label="Zorion, your meetups">{inner}</Link> : <span className="brand">{inner}</span>}{children}</header>;
+};
+export function Header({ back, onBack, steps, right, pig }: { back?: string; onBack?: () => void; steps?: StepsAt; right?: ReactNode; pig?: ReactNode }) {
   return (
     <header className="head">
-      <div className="head-row">
-        {back && <Link to={back} className="sq" aria-label="Back"><Back /></Link>}
-        {onBack && <button className="sq" aria-label="Back" onClick={onBack}><Back /></button>}
-        <div className="head-title">
-          <h1 className="display h2">{title}</h1>
-          {sub && <div className="sub">{sub}</div>}
-        </div>
-        {right}
-      </div>
-      {steps && <Steps names={steps.names} current={steps.current} />}
+      {onBack ? <button className="round" aria-label="Back" onClick={onBack}><Back /></button> : back ? <Link to={back} className="round" aria-label="Back"><Back /></Link> : steps && !pig ? <span className="gap44" /> : null}
+      {pig}
+      {steps && <Steps {...steps} />}
+      {right ?? (steps && !pig ? <span className="gap44" /> : <span />)}
     </header>
   );
 }
 
+/**
+ * The content of a screen. `name` says which screen it is: a new one starts at the top and eases in.
+ * `map` leaves more of the city showing, for screens about where people are.
+ */
+export function Deck({ name, map, children }: { name: string; map?: boolean; children: ReactNode }) {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    window.scrollTo(0, 0);
+    const measure = () => { if (el.current) setDeckTop(el.current.offsetTop + (el.current.offsetParent as HTMLElement | null ?? el.current).offsetTop); };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el.current!);
+    watch.observe(document.documentElement);
+    return () => watch.disconnect();
+  }, [name]);
+  return <main className={`deck ${map ? 'map' : ''}`}><div ref={el} key={name} className="deck-in">{children}</div><MapCredit /></main>;
+}
+
+/** The big words at the top of a deck. `over` is the line above (which meetup this is), `sub` the line below. */
+export function Title({ children, over, sub, side, size = '' }: { children: ReactNode; over?: ReactNode; sub?: ReactNode; side?: ReactNode; size?: '' | 'big' | 'huge' | 'hero' }) {
+  return (
+    <div className="title">
+      <div>{over && <p className="over">{over}</p>}<h1 className={`t ${size}`}>{children}</h1>{sub && <p className="m">{sub}</p>}</div>
+      {side && <span className="side">{side}</span>}
+    </div>
+  );
+}
+
+/** The buttons at the end of a screen. They stay in reach at the bottom of a phone. */
+export const Actions = ({ children }: { children: ReactNode }) => <div className="actions">{children}</div>;
+
 export function Btn({ children, onClick, to, kind, disabled, busy, className = '', type = 'button' }: { children: ReactNode; onClick?: () => void; to?: string; kind?: 'second' | 'text'; disabled?: boolean; busy?: boolean; className?: string; type?: 'button' | 'submit' }) {
   const cls = `btn ${kind ?? ''} ${className}`;
   if (to && !disabled) return <Link to={to} className={cls}>{children}</Link>;
-  return <button type={type} className={cls} onClick={onClick} disabled={disabled || busy} aria-busy={busy || undefined}>{busy ? 'One moment…' : children}</button>;
+  return <button type={type} className={cls} onClick={onClick} disabled={disabled || busy} aria-busy={busy || undefined}>{busy && !kind ? 'One moment…' : children}</button>;
 }
 
-export function Field({ label, value, onChange, max, type = 'text', placeholder, autoComplete, inputMode }: { label: string; value: string; onChange: (v: string) => void; max?: number; type?: string; placeholder?: string; autoComplete?: string; inputMode?: 'numeric' | 'email' | 'text' }) {
+export function Field({ label, value, onChange, max, type = 'text', placeholder, autoComplete, inputMode, big, focus }: { label: string; value: string; onChange: (v: string) => void; max?: number; type?: string; placeholder?: string; autoComplete?: string; inputMode?: 'numeric' | 'email' | 'text'; big?: boolean; focus?: boolean }) {
   const id = useId();
+  const box = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (focus) box.current?.focus({ preventScroll: true }); }, [focus]);
   return (
     <div className="field">
-      <label htmlFor={id}>{label}{max && <span>{[...value].length} / {max}</span>}</label>
-      <input id={id} className="input" type={type} value={value} maxLength={max} placeholder={placeholder} autoComplete={autoComplete} inputMode={inputMode} onChange={(e) => onChange(e.target.value)} />
+      <label className="l" htmlFor={id}>{label}{max && [...value].length > max * 0.7 && <span aria-hidden="true">{[...value].length} of {max}</span>}</label>
+      <input ref={box} id={id} className={`input ${big ? 'name t' : ''}`} type={type} value={value} maxLength={max} placeholder={placeholder} autoComplete={autoComplete} inputMode={inputMode} onChange={(e) => onChange(e.target.value)} />
     </div>
   );
 }
 
-/** One box per character, for 6-digit codes and the 4-character guest code. Paste fills every box. */
-export function Codes({ length, value, onChange, big, readOnly, digits = true, label }: { length: number; value: string; onChange?: (v: string) => void; big?: boolean; readOnly?: boolean; digits?: boolean; label: string }) {
-  const refs = useRef<Array<HTMLInputElement | null>>([]);
-  const clean = (s: string) => (digits ? s.replace(/\D/g, '') : s.replace(/[^0-9a-z]/gi, '').toUpperCase()).slice(0, length);
-  const put = (i: number, raw: string) => {
-    const typed = clean(raw);
-    const next = clean(value.slice(0, i) + typed + value.slice(i + (typed.length || 1)));
-    onChange?.(next);
-    refs.current[Math.min(i + typed.length, length - 1)]?.focus();
-  };
+/**
+ * A code: one box per character over a single field, so pasting and "from Messages" fill it in one go.
+ * The last character sends it. After a wrong code the boxes shake and empty.
+ */
+export function Codes({ length, value, onChange, onFull, digits = true, label, wrong, locked }: { length: number; value: string; onChange: (v: string) => void; onFull?: (v: string) => void; digits?: boolean; label: string; wrong?: boolean; locked?: boolean }) {
+  const clean = (s: string) => (digits ? s.replace(/\D/g, '') : s.toUpperCase().replace(/[^2-9A-HJ-NP-Z]/g, '')).slice(0, length);
+  const type = (raw: string) => { const next = clean(raw); if (next === value) return; onChange(next); if (next.length === length) onFull?.(next); };
   return (
-    <div className={`codes ${big ? 'big' : ''}`} role="group" aria-label={label} style={{ gridTemplateColumns: `repeat(${length}, minmax(0, 1fr))` }}>
-      {Array.from({ length }, (_, i) => (
-        <input
-          key={i}
-          ref={(el) => { refs.current[i] = el; }}
-          aria-label={`Character ${i + 1}`}
-          value={value[i] ?? ''}
-          readOnly={readOnly}
-          inputMode={digits ? 'numeric' : 'text'}
-          autoComplete={i === 0 ? 'one-time-code' : 'off'}
-          maxLength={length}
-          onChange={(e) => put(i, e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Backspace' && !value[i] && i > 0) {
-              onChange?.(value.slice(0, i - 1));
-              refs.current[i - 1]?.focus();
-            }
-          }}
-          onFocus={(e) => e.target.select()}
-        />
-      ))}
+    <div className={`codes ${length === 4 ? 'four' : ''} ${wrong && !value ? 'shake' : ''}`}>
+      <div aria-hidden="true">{Array.from({ length }, (_, i) => <span key={i} className={`t wide ${i < value.length ? 'in' : i === value.length && !locked ? 'next' : ''}`}>{value[i] ?? ''}</span>)}</div>
+      <input aria-label={label} value={value} readOnly={locked} autoFocus inputMode={digits ? 'numeric' : 'text'} autoComplete={digits ? 'one-time-code' : 'off'} autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={length + 4} onChange={(e) => type(e.target.value)} />
     </div>
   );
 }
 
-export function Pick({ on, onClick, title, meta, lead, right, radio, disabled, delay }: { on: boolean; onClick?: () => void; title: ReactNode; meta?: ReactNode; lead?: ReactNode; right?: ReactNode; radio?: boolean; disabled?: boolean; delay?: number }) {
-  const aria = radio ? { role: 'radio' as const, 'aria-checked': on } : { 'aria-pressed': on };
-  return (
-    <button type="button" className="pick rise" {...aria} onClick={onClick} disabled={disabled} style={delay !== undefined ? { animationDelay: `${delay}ms` } : undefined}>
-      {lead}
-      <span className="grow stack" style={{ gap: 0 }}>
-        <strong>{title}</strong>
-        {meta && <span className="small">{meta}</span>}
-      </span>
-      {right}
-      <span className="mark">{on && <span className="pop" style={{ display: 'flex' }}><Check size={20} /></span>}</span>
-    </button>
-  );
+/** One line of a list. With `on` it's a choice; with `to` or `onClick` it opens something. */
+export function Row({ title, meta, lead, children, to, onClick, on, radio, disabled, label }: { title: ReactNode; meta?: ReactNode; lead?: ReactNode; children?: ReactNode; to?: string; onClick?: () => void; on?: boolean; radio?: boolean; disabled?: boolean; label?: string }) {
+  const inner = <>{lead}<span className="grow">{title}{meta && <span className="m">{meta}</span>}</span>{children}</>;
+  if (to) return <Link to={to} className="r" aria-label={label}>{inner}</Link>;
+  if (!onClick) return <div className="r">{inner}</div>;
+  const aria = on === undefined ? {} : radio ? { role: 'radio' as const, 'aria-checked': on } : { 'aria-pressed': on };
+  return <button type="button" className="r" {...aria} aria-label={label} onClick={onClick} disabled={disabled}>{inner}</button>;
 }
-
-export const Chip = ({ children, kind }: { children: ReactNode; kind?: 'plain' | 'sel' | 'pro' | 'ok' }) => <span className={`chip ${kind ?? ''}`}>{children}</span>;
-export const Note = ({ children, ok }: { children: ReactNode; ok?: boolean }) => <div className={`note ${ok ? 'ok' : ''}`}>{ok && <Check />}<span>{children}</span></div>;
-export const Oops = ({ children }: { children: ReactNode }) => (children ? <div className="err" role="alert">{children}</div> : null);
-
-export function Facts({ rows, title }: { rows: Array<[string, ReactNode, ReactNode?]>; title?: string }) {
-  return (
-    <div className="card" style={{ padding: '4px 14px' }}>
-      {title && <div className="small" style={{ fontWeight: 700, padding: '8px 0 2px' }}>{title}</div>}
-      <dl className="facts" style={{ margin: 0 }}>
-        {rows.map(([k, v, extra]) => (
-          <div key={k}><dt>{k}</dt><dd>{v}</dd>{extra}</div>
-        ))}
-      </dl>
-    </div>
-  );
-}
-
-export function Tally({ rows, total }: { rows: Array<{ label: string; votes: number }>; total: number }) {
-  return (
-    <div className="tally">
-      {rows.map((r, i) => (
-        <div key={r.label}>
-          <span>{r.label}</span>
-          <i><b style={{ width: `${Math.max(total ? (r.votes * 100) / total : 0, 2)}%`, animationDelay: `${0.2 + i * 0.1}s` }} /></i>
-          <em>{r.votes}</em>
-        </div>
-      ))}
-    </div>
-  );
-}
+/** The round mark at the start of a choice: a number, or a tick when it's on. */
+export const Dot = ({ on, children }: { on: boolean; children?: ReactNode }) => <span className={`dot ${on || children ? '' : 'line'}`}>{children ?? <Check />}</span>;
 
 export function Switch({ on, onChange, title, meta }: { on: boolean; onChange: (v: boolean) => void; title: string; meta?: string }) {
   return (
-    <button className="switch" role="switch" aria-checked={on} onClick={() => onChange(!on)}>
-      <span className="grow stack" style={{ gap: 0 }}><strong style={{ fontWeight: 800 }}>{title}</strong>{meta && <span className="small">{meta}</span>}</span>
-      <i aria-hidden="true" />
+    <button type="button" className="r switch" role="switch" aria-checked={on} onClick={() => onChange(!on)}>
+      <span className="grow">{title}{meta && <span className="m">{meta}</span>}</span><i aria-hidden="true" />
     </button>
   );
 }
 
-export function Seg<T extends string>({ value, onChange, options }: { value: T; onChange: (v: T) => void; options: Array<{ value: T; label: string; locked?: boolean }> }) {
+/** A choice of a few words. A locked one comes with Pro and opens the Pro sheet. */
+export function Pills<T extends string>({ label, value, onChange, options, tall }: { label: string; value: T | ''; onChange: (v: T) => void; options: Array<{ value: T; label: string; locked?: boolean }>; tall?: boolean }) {
   return (
-    <div className="seg" style={{ gridTemplateColumns: `repeat(${options.length === 4 ? 2 : options.length}, minmax(0, 1fr))` }}>
-      {options.map((o) =>
-        o.locked ? (
-          <button key={o.value} type="button" className="locked" onClick={openPro}>{o.label}<Chip kind="pro">Pro</Chip></button>
-        ) : (
-          <button key={o.value} aria-pressed={value === o.value} onClick={() => onChange(o.value)}>{o.label}</button>
-        ),
-      )}
+    <div className={options.some((o) => o.locked) ? 'wraps' : `pills ${tall ? 'tall' : ''}`} role="radiogroup" aria-label={label} style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}>
+      {options.map((o) => (o.locked
+        ? <button key={o.value} type="button" className="pill line" onClick={openPro}>{o.label} <span className="tag">Pro</span></button>
+        : <button key={o.value} type="button" className="pill" role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}>{o.label}</button>))}
     </div>
   );
 }
 
-/** First-party sponsored slot. Pro viewers get nothing back from the API, so nothing renders. */
+export interface PlateItem { key: string; name: string; icon: string; on?: boolean; won?: boolean; votes?: number; note?: string }
+/** The food options as plates. Each has its own ring: a segment for every vote it has. */
+export function Plates({ items, people, onPick, small, radio }: { items: PlateItem[]; people: number; onPick?: (key: string) => void; small?: boolean; radio?: boolean }) {
+  return (
+    <div className={`plates ${small ? 'small' : ''}`} {...(radio ? { role: 'radiogroup', 'aria-label': 'Food' } : {})}>
+      {items.map((f) => {
+        const inner = (
+          <>
+            <span className="ringed" style={{ width: small ? 68 : 92, height: small ? 68 : 92 }}><Ring people={people} lit={f.votes ?? 0} size="100%" stroke={5} /><span><Icon name={f.icon} size={small ? 26 : 34} /></span></span>
+            <span>{f.name}{f.votes !== undefined && <em> {f.votes}</em>}{f.note && <span className="m" style={{ display: 'block', fontWeight: 400, fontSize: 13 }}>{f.note}</span>}</span>
+          </>
+        );
+        const label = f.votes === undefined ? undefined : `${f.name}, ${f.votes} ${f.votes === 1 ? 'vote' : 'votes'}`;
+        return onPick
+          ? <button key={f.key} type="button" className="plate" {...(radio ? { role: 'radio', 'aria-checked': !!f.on } : { 'aria-pressed': !!f.on })} aria-label={label} onClick={() => onPick(f.key)}>{inner}</button>
+          : <div key={f.key} className={`plate ${f.won ? 'won' : ''}`} role="group" aria-label={label}>{inner}</div>;
+      })}
+    </div>
+  );
+}
+
+export const Note = ({ children }: { children: ReactNode }) => <p className="note">{children}</p>;
+export const Oops = ({ children }: { children: ReactNode }) => (children ? <p className="err" role="alert">{children}</p> : null);
+export const Facts = ({ rows }: { rows: Array<[string, ReactNode]> }) => <dl className="facts">{rows.map(([k, v]) => <div key={k}><dt className="l">{k}</dt><dd>{v}</dd></div>)}</dl>;
+
 /** A first-party sponsored spot. Shown when no Google ad can be. */
 export function Sponsored({ placement, category, show = true }: { placement: string; category?: string | null; show?: boolean }) {
   const [ad, setAd] = useState<{ name: string; url: string | null } | null>(null);
@@ -204,7 +211,7 @@ export function Sponsored({ placement, category, show = true }: { placement: str
     return () => { live = false; };
   }, [placement, category, show]);
   if (!show || !ad) return null;
-  const inner = <><span><strong>Sponsored</strong> · {ad.name}</span></>;
+  const inner = <span><strong>Sponsored</strong> {ad.name}</span>;
   return ad.url ? <a className="sponsored" href={ad.url} target="_blank" rel="noopener noreferrer sponsored">{inner}</a> : <div className="sponsored">{inner}</div>;
 }
 
@@ -236,7 +243,7 @@ export function AdSlot({ placement, show }: { placement: string; show: boolean }
       {google && config.googleAds!.consent && consent === null && (
         <div className="consent" role="region" aria-label="Ads">
           <span>Allow ads from Google? They keep Zorion free.</span>
-          <span className="row" style={{ gap: 8 }}><button className="btn second" onClick={() => choose('no')}>No</button><button className="btn" onClick={() => choose('yes')}>Allow</button></span>
+          <span className="row" style={{ gap: 8 }}><button className="pill" onClick={() => choose('no')}>No</button><button className="pill" onClick={() => choose('yes')}>Allow</button></span>
         </div>
       )}
       {allowed && state !== 'fallback' && (
@@ -252,30 +259,9 @@ export function AdSlot({ placement, show }: { placement: string; show: boolean }
 
 /** Zorion's own error screen, inside the app's frame. */
 export function ErrorScreen({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
-  return (
-    <main className="screen" style={{ justifyContent: 'center', alignItems: 'center', textAlign: 'center', gap: 14 }} role="alert">
-      <Mascot size={96} />
-      <h1 className="display h1">{title}</h1>
-      <p style={{ color: 'var(--muted)', margin: 0 }}>{text}</p>
-      {action && <div style={{ width: '100%', maxWidth: 320 }}>{action}</div>}
-    </main>
-  );
+  return <><Brand /><Deck name="error"><div role="alert"><Title size="big" sub={text}>{title}</Title></div>{action && <Actions>{action}</Actions>}</Deck></>;
 }
-
-export function Person({ name, tag, right, onClick, to, pig }: { name: string; tag?: string; right?: ReactNode; onClick?: () => void; to?: string; pig?: string }) {
-  const inner = (
-    <>
-      {pig ? <Pig avatar={pig} size={32} /> : <span className="avatar">{name[0]?.toUpperCase()}</span>}
-      <span className="grow wrap" style={{ fontWeight: 700, fontSize: 15 }}>{name}{tag && <span className="small" style={{ fontWeight: 500 }}> {tag}</span>}</span>
-      {right}
-    </>
-  );
-  if (to) return <Link to={to} className="person">{inner}</Link>;
-  return onClick ? <button className="person" onClick={onClick}>{inner}</button> : <div className="person">{inner}</div>;
-}
-
-export const Remove = ({ label, onClick }: { label: string; onClick: () => void }) => <button className="sq" style={{ background: 'transparent', color: 'var(--muted)' }} aria-label={label} onClick={onClick}><Cross /></button>;
-export const Loading = () => <div className="loading"><Mascot size={72} bob label="Loading" /></div>;
+export const Loading = () => <><Brand /><p className="deck center" role="status" style={{ margin: 'auto', fontWeight: 600 }}>Loading</p></>;
 
 export function Toast({ text, onDone }: { text: string | null; onDone: () => void }) {
   useEffect(() => {
@@ -285,6 +271,11 @@ export function Toast({ text, onDone }: { text: string | null; onDone: () => voi
   }, [text, onDone]);
   return text ? <div className="toast" role="status">{text}</div> : null;
 }
+
+/** "One down, five to go": small numbers in words. */
+export const inWords = (n: number): string => ['none', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten'][n] ?? String(n);
+/** "Kai", "Jun and Kai", "3 people". */
+export const namesOf = (names: string[]): string => (names.length > 2 ? `${names.length} people` : names.join(' and '));
 
 export async function copyText(text: string): Promise<boolean> {
   try {

@@ -6,8 +6,8 @@ import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Feature, FeatureCollection } from 'geojson';
 import { BUILDINGS_TILEJSON, type MapSettings, TILE_SOURCES, type TileSourceKey } from '@zorion/core';
-import { framed, marks, reducedMotion } from './mapmarks';
-import type { MapData } from './meetupmap';
+import type { Room } from './city/map';
+import { type MapData, type Mark, framed, marks, reducedMotion } from './mapmarks';
 
 maplibregl.setWorkerUrl(workerUrl);
 
@@ -49,8 +49,9 @@ function styleFor(key: TileSourceKey, buildings: boolean): maplibregl.StyleSpeci
   return src.style!;
 }
 
-export function createMap(container: HTMLElement, first: MapData, settings: MapSettings, opts: { compact?: boolean; onFail: () => void }) {
+export function createMap(container: HTMLElement, first: MapData, settings: MapSettings, opts: { room: Room; picks: readonly string[]; onMoved: (moved: boolean) => void; onFail: () => void }) {
   let data = first;
+  let { room, picks } = opts;
   const order = tileOrder(data, settings);
   let tileIndex = 0;
   let errors = 0;
@@ -66,7 +67,6 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
     pitch: three ? 55 : 0,
     bearing: three ? -18 : 0,
     attributionControl: { compact: true },
-    cooperativeGestures: opts.compact,
     maxPitch: 70,
     // Sharp enough on any screen; drawing at 3x on high-density phones costs over twice the work for no visible gain.
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
@@ -101,17 +101,25 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
     map.addLayer({ id: 'routes-dash', type: 'line', source: 'routes', layout: { 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 'kind'], 'rough', '#6b6b74', '#0b0b0d'], 'line-width': ['match', ['get', 'kind'], 'you', 6, 4], 'line-dasharray': DASHES[0]! } });
   }
 
+  let shown: Mark[] = [];
+  const showPicks = () => { for (const m of shown) if (m.place) m.el.classList.toggle('on', picks.includes(m.place)); };
   function placeMarkers() {
     markers.splice(0).forEach((m) => m.remove());
-    for (const m of marks(data)) markers.push(new maplibregl.Marker({ element: m.el, anchor: m.anchor }).setLngLat([m.lng, m.lat]).addTo(map));
+    shown = marks(data);
+    for (const m of shown) markers.push(new maplibregl.Marker({ element: m.el, anchor: m.anchor }).setLngLat([m.lng, m.lat]).addTo(map));
+    showPicks();
   }
 
+  let touched = false;
+  map.on('movestart', (e) => { if ((e as { originalEvent?: unknown }).originalEvent && !touched) { touched = true; opts.onMoved(true); } });
   function fit(animateMove = false) {
     const pts = framed(data);
     if (pts.length === 0) return;
     const b = new maplibregl.LngLatBounds(pts[0], pts[0]);
     pts.forEach((p) => b.extend(p));
-    map.fitBounds(b, { padding: opts.compact ? 40 : 72, maxZoom: 15.5, pitch: three ? 55 : 0, bearing: three ? -18 : 0, duration: animateMove ? 900 : 0 });
+    if (touched) { touched = false; opts.onMoved(false); }
+    const el = map.getContainer(), [px, py] = [Math.min(64, room.w * 0.14), Math.min(64, room.h * 0.2)];
+    map.fitBounds(b, { padding: { left: room.x + px, right: el.clientWidth - room.x - room.w + px, top: room.y + py + (data.dest?.kind === 'place' ? 52 : 0), bottom: el.clientHeight - room.y - room.h + py }, maxZoom: 15.5, pitch: three ? 55 : 0, bearing: three ? -18 : 0, duration: animateMove ? 900 : 0 });
   }
 
   // Animation: marching dashes along every route, and a dot travelling each one toward the middle.
@@ -165,7 +173,12 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
   map.once('load', () => { placeMarkers(); placeDots(); fit(); resume(); });
 
   return {
-    update(next: MapData) {
+    update(next: MapData, nextRoom: Room, nextPicks: readonly string[]) {
+      const same = next === data, still = Math.abs(nextRoom.h - room.h) + Math.abs(nextRoom.w - room.w) < 9;
+      room = nextRoom;
+      picks = nextPicks;
+      showPicks();
+      if (same) { if (!still && !touched && map.loaded()) fit(true); return; }
       data = next;
       cum = lengths();
       (map.getSource('routes') as maplibregl.GeoJSONSource | undefined)?.setData(routeFeatures());

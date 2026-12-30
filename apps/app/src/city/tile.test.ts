@@ -60,10 +60,10 @@ describe("Zorion's Singapore map", () => {
 });
 
 describe('the map setting', () => {
-  it('keeps OneMap until an admin picks Zorion', () => {
-    expect(DEFAULT_MAP_SETTINGS.sg).toBe('onemap');
-    expect(tidyMapSettings({}).sg).toBe('onemap');
-    expect(tidyMapSettings({ sg: 'zorion' }).sg).toBe('zorion');
+  it('is our own city unless an admin picks another', () => {
+    expect(DEFAULT_MAP_SETTINGS.sg).toBe('zorion');
+    expect(tidyMapSettings({}).sg).toBe('zorion');
+    expect(tidyMapSettings({ sg: 'onemap' }).sg).toBe('onemap');
     expect(tidyMapSettings({ world: 'zorion', backup: ['zorion', 'versatiles'] })).toMatchObject({ world: 'openfreemap', backup: ['versatiles'] });
   });
   it('needs no outside address', () => { expect(TILE_SOURCES.zorion.origins).toEqual([]); });
