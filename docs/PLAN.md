@@ -25,8 +25,22 @@ The product rules and screen designs live in the Zorion project on claude.ai ("Z
 
 - Emails beyond sign-in codes: news for hosts, and opt-in updates for guests.
 - Free routed trip times through an OSRM server or openrouteservice.
-- Zorion's own 3D map of Singapore (`apps/app/src/city`), off until an admin picks it under Maps. All 125,523 buildings and the streets are 1,140 small files in `apps/app/public/city/v1` (5.3 MB), built by hand with `scripts/citymap/build.py` from OpenStreetMap buildings and streets (ODbL) and the Singapore Land Authority's National Map Polygon for the coast, reservoirs, rivers and runways (Singapore Open Data Licence); the credit on the map and `NOTICE.txt` must stay. Files are cached for a year, so new map data goes in a new folder (`v2`), not over the old one.
+- Zorion's own 3D map of Singapore (`apps/app/src/city`), the map for meetups in Singapore unless an admin picks another under Maps (migration 0015 moves the setting over). All 125,523 buildings and the streets are 1,140 small files in `apps/app/public/city/v1` (5.3 MB), built by hand with `scripts/citymap/build.py` from OpenStreetMap buildings and streets (ODbL) and the Singapore Land Authority's National Map Polygon for the coast, reservoirs, rivers and runways (Singapore Open Data Licence); the credit on the map and `NOTICE.txt` must stay. Files are cached for a year, so new map data goes in a new folder (`v2`), not over the old one.
 - Telegram as a second channel for the same updates as email, for hosts and guests.
+
+## The redesign (approved 30 December 2026)
+
+One full-screen city stands behind every screen, and the pages change in front of it.
+
+- `stage.tsx` mounts the city once. A screen says what it wants with `useScene({ view, people, lit, map, picks })`; the camera flies there. `Deck` reports how much room it leaves, so the map keeps clear of the words.
+- `city/map.ts` is that one engine: the ring's own view over Kampong Glam, or the crew's streets with routes and rough areas. `city/ring.ts` is the ring of light (one segment per person), Zorion, and the columns over picked places.
+- It fetches only the tiles in the part of the screen nothing covers (about 7 on a phone), rests after 45 seconds untouched, stops when hidden, and turns down its own quality on a slow device.
+- Without WebGL 2, or with "save data" on, the ring is drawn flat. Meetups outside Singapore use the usual map. With reduced motion the camera cuts and nothing loops.
+- Codes send themselves on the last character, and light one segment per character. The guest's code stays on screen during the first visit, since it is shown only once.
+- The parts are in `ui.tsx` (`Header`, `Deck`, `Title`, `Row`, `Pills`, `Plates`, `Codes`, `Actions`). Lists are rows under a line; there are no cards.
+- Nothing changed in the server's rules or in what each person may see.
+
+Not checked yet: a real phone, for speed and for the keyboard on an iPhone.
 
 ## Not built yet
 

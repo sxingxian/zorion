@@ -224,7 +224,7 @@ const replyOf = (p: M) => REPLY[p.rsvp] ?? (p.claimed ? 'No reply' : 'Not joined
 /** Everyone, each with a link to their page. Lit once they've done what this step asks. */
 function Crew({ m, base, avatar, done }: { m: M; base: string; avatar: string; done: (p: M) => boolean }) {
   return (
-    <ul className="crew" aria-label="Who's coming">
+    <ul className="crew" aria-label="Who's coming" style={m.people.some((p: M) => p.name.length > 7) ? { '--each': '70px' } as React.CSSProperties : undefined}>
       {m.people.map((p: M) => (
         <li key={p.id}>
           {p.isHost

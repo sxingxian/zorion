@@ -120,7 +120,7 @@ export function GuestFlow({ token, m, setM }: { token: string; m: M; setM: (m: M
           <div><Title size="big" over={`${m.hostName} invited you to`}>{m.name}</Title><p style={{ fontSize: 17, fontWeight: 600, paddingTop: 10 }}>{m.dateIsSet ? sched : 'Date to vote on'}</p></div>
           <div className="group">
             <h2 className="l">Who are you?</h2>
-            <div className="wraps" role="radiogroup" aria-label="Your name">
+            <div className="wraps" role="radiogroup" aria-label="Who are you?">
               {m.people.map((p: M) => <button key={p.id} type="button" className="pill" role="radio" aria-checked={pickId === p.id} disabled={p.claimed} onClick={() => { setPickId(p.id); setName(''); setUnlisted(false); }}>{p.name}{p.claimed && <small> joined</small>}</button>)}
               {!locked && !unlisted && <button type="button" className="pill line" onClick={() => { setUnlisted(true); setPickId(''); }}>Not listed</button>}
             </div>

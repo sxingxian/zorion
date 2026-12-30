@@ -28,7 +28,7 @@ function Sheet({ children, label, dark }: { children: ReactNode; label: string; 
     <div className="scrim" onClick={closeSheet}>
       <div className="sheetbox" role="dialog" aria-modal="true" aria-label={label} onClick={(e) => e.stopPropagation()} {...(dark ? { 'data-mode': 'dark', 'data-theme': 'gold' } : {})}>
         <button className="round" aria-label="Close" onClick={closeSheet}><Cross /></button>
-        {children}
+        {dark ? <Look.Provider value={{ theme: 'gold', mode: 'dark' }}>{children}</Look.Provider> : children}
       </div>
     </div>
   );

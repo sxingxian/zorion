@@ -105,7 +105,8 @@ svg { flex: none; }
 .t.hero { font-size: 58px; }
 .t.wide { font-stretch: 100%; }
 @media (min-width: 900px) { .t.hero { font-size: 80px; } }
-@media (max-width: 359px) { .t { font-size: 38px; } .t.big, .t.hero { font-size: 48px; } .t.huge { font-size: 54px; } }
+@media (max-width: 389px) { .actions .btn.second { flex-grow: 1; } }
+@media (max-width: 359px) { .head { gap: 6px; padding-inline: 12px; } .steps li { font-size: 11px; } .t { font-size: 38px; } .t.big, .t.hero { font-size: 48px; } .t.huge { font-size: 54px; } }
 .m { color: var(--mut); font-size: 15px; line-height: 1.4; }
 .l { font-size: 14px; font-weight: 600; color: var(--mut); }
 .over { font-weight: 600; font-size: 17px; padding-bottom: 7px; overflow-wrap: anywhere; }
@@ -153,7 +154,8 @@ svg { flex: none; }
 
 .field { display: block; }
 .field .l { display: flex; justify-content: space-between; }
-.input { display: block; width: 100%; min-width: 0; height: 52px; padding: 0; border: 0; border-bottom: 2px solid var(--ink); border-radius: 0; background: none; font-size: 21px; font-weight: 500; outline-offset: 6px; }
+.input { display: block; width: 100%; min-width: 0; height: 52px; padding: 0; border: 0; border-bottom: 2px solid var(--ink); border-radius: 0; background: none; font-size: 21px; font-weight: 500; }
+.input:focus-visible { outline: 0; border-color: var(--lit); box-shadow: 0 2px 0 var(--lit); }
 .input::placeholder { color: var(--mut); opacity: 1; }
 .input.name { height: 56px; font-size: 38px; line-height: 1.1; }
 .inline { display: flex; align-items: flex-end; gap: 10px; }
@@ -212,7 +214,7 @@ svg { flex: none; }
 .plate { display: flex; flex-direction: column; align-items: center; gap: 7px; font-weight: 600; font-size: 15px; text-align: center; }
 .plate .ringed > span { width: 78%; height: 78%; }
 .plate em { font-style: normal; color: var(--mut); }
-.crew { display: grid; grid-template-columns: repeat(auto-fill, minmax(50px, 1fr)); gap: 10px 6px; }
+.crew { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--each, 50px), 1fr)); gap: 10px 6px; }
 .crew a, .crew div { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 13px; font-weight: 500; line-height: 1.2; text-align: center; text-decoration: none; color: var(--mut); }
 .crew i { width: 42px; height: 42px; border-radius: 21px; display: flex; align-items: center; justify-content: center; overflow: hidden; font-style: normal; font-weight: 700; font-size: 16px; box-shadow: inset 0 0 0 2px var(--off); transition: background-color 0.3s; }
 .crew .in { color: var(--ink); }

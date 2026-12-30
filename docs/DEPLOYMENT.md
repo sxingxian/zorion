@@ -171,7 +171,7 @@ OneMap only covers Singapore. A meetup outside Singapore skips it straight away,
 
 **Where a starting place is searched.** The meetup decides, not where the person typing is. Once anyone has a starting point, Zorion searches around the middle of them; before that, in the country of the host's time zone when the meetup was made (Asia/Kuala_Lumpur → Malaysia), and near the person only if they are in that country. Nearby results come first but nothing is ruled out, so a Singapore meetup still finds Johor Bahru. OneMap is asked only when the area is in Singapore. The point sent to the lookup service is rounded to about 10 km.
 
-If trip times are set to Zorion's estimate, nothing is routed. The app shows where each list came from ("Places: Geoapify · Trip times: OneMap"), with the credit lines OpenStreetMap, Geoapify and OneMap ask for, and the starting-place picker says which service gave its matches.
+If trip times are set to Zorion's estimate, nothing is routed. The app shows where each list came from ("Places: Geoapify. Trip times: OneMap."), with the credit lines OpenStreetMap, Geoapify and OneMap ask for, and the starting-place picker says which service gave its matches.
 
 The public OpenStreetMap servers allow light use only; connecting Geoapify takes most of that load. You can also point `OVERPASS_URL` and `NOMINATIM_URL` (variables on `zorion-app`) at your own servers.
 
@@ -191,7 +191,7 @@ Every routed service receives starting points and places, never names; the priva
 
 Meetup screens show a 3D map of everyone's route to the middle, then to the place once it's set. It's drawn with MapLibre GL (loaded only when a map is on screen) from free tiles that each person's browser loads straight from the service. Nothing to set up; to change the tiles, go to **Admin portal → Maps → Map tiles**:
 
-- **In Singapore**: Zorion (its own 3D city by day or night, served with the app; off until you pick it; OneMap stands in on devices that can't draw it), OneMap (the Singapore Land Authority basemap, with 3D buildings from OpenFreeMap) or OpenFreeMap.
+- **In Singapore**: Zorion (its own 3D city by day or night, served with the app; the one it starts with; OneMap stands in on devices that can't draw it), OneMap (the Singapore Land Authority basemap, with 3D buildings from OpenFreeMap) or OpenFreeMap.
 - **Everywhere else**: OpenFreeMap, VersaTiles or Maptoolkit (Maptoolkit's free plan is meant for small businesses; check it fits).
 - **If tiles fail to load**: the backups, in order. The map switches by itself.
 - **Look**: start in 3D or flat, 3D buildings, animated routes. Reduced motion on the device always stops the animation, and devices without WebGL get a flat drawing.
