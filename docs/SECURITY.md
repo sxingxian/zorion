@@ -56,6 +56,7 @@ Card details never reach Zorion. Checkout and the customer portal are Stripe's o
 
 - Off unless a person links it from their Account: an 8-character code (kept as an HMAC, ten minutes, once) is swapped for a 256-bit token (kept as SHA-256). `/api/niko` takes only that token, is not a session, and answers four questions (`worker/niko.ts`), at most 120 times an hour. It can change nothing.
 - It says no more than the person's own screens: only a meetup's host hears who replied what; a guest hears how many are going. Votes and trips (the person's own trip and starting label; for a host, each person's rough minutes to the middle, as the lobby shows) answer only links made with a code since migration 0014 (`everything`). Never a guest's starting point or their minutes to a known place, which would give it away, nor emails or meetup links. Suspending or deleting the account stops it.
+- Superior Niko can show one page of this app in a frame, `/niko-link`, so that the person links it without leaving Superior Niko. They must be signed in here and tap Allow; the page makes the same code and tells it to `https://app.midnightpoetry.studio` alone. Only that address may frame it (its own `frame-ancestors`), its policy allows less than the app's, and every other page stays unframeable. Signing in happens in a new tab, never in the frame.
 
 ## Requests
 

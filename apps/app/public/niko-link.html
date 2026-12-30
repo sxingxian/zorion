@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="robots" content="noindex" />
+    <title>Link Zorion to Superior Niko</title>
+    <link rel="stylesheet" href="/niko-link.css" />
+    <script type="module" src="/niko-link.js"></script>
+  </head>
+  <body>
+    <main id="link" data-app="Zorion" data-api="/api/account/niko" data-header="x-zorion">
+      <h1>Link Zorion to Superior Niko</h1>
+      <p>It can see your meetups, who is coming to the ones you host, the votes, and how long your trip is. It never sees where a guest starts from, emails or meetup links, and can’t change or send anything.</p>
+      <p class="small">Its AI reads votes and trips only if you say yes there.</p>
+      <p id="say" role="status"></p>
+      <button id="allow" type="button" disabled>Allow</button>
+      <a id="sign-in" href="/sign-in" target="_blank" rel="noopener" hidden>Sign in to Zorion</a>
+    </main>
+  </body>
+</html>

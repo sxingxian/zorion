@@ -7,3 +7,12 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
 /sw.js
   Cache-Control: no-cache
+
+# The page that links this app to Superior Niko, which shows it in a frame: only that address may, and this page can do
+# less than the app. Superior Niko's own pages frame nothing that doesn't send the two Cross-Origin headers.
+/niko-link
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; frame-ancestors https://app.midnightpoetry.studio; base-uri 'none'; form-action 'none'; upgrade-insecure-requests
+  ! X-Frame-Options
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-site
