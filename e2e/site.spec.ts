@@ -125,7 +125,17 @@ test('admin: prices and categories set in the portal show up in the app', async 
   await page.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Hotpot', { exact: true }).first()).toBeVisible();
 
+  // Zorion's own Singapore map is a choice the app picks up straight away; put back afterwards for the other tests.
+  await page.getByRole('link', { name: 'Maps', exact: true }).click();
+  const sgMap = async () => (await (await page.request.get('http://localhost:5173/api/config')).json()).maps.sg;
+  expect(await sgMap()).toBe('onemap');
+  await page.getByRole('radio', { name: /^Zorion/ }).click();
+  await expect.poll(sgMap).toBe('zorion');
+  await page.getByRole('radio', { name: /^OneMap/ }).click();
+  await expect.poll(sgMap).toBe('onemap');
+
   await page.getByRole('link', { name: 'Activity', exact: true }).click();
+  await expect(page.getByText('Set Singapore map tiles to Zorion').first()).toBeVisible();
   await expect(page.getByText(/Changed plans · Pro S\$4\.90 a month/).first()).toBeVisible();
   await page.goto(`${SITE}/admin/nope`);
   await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible();

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { AVATAR_ART, AVATAR_VIEWBOX, type Avatar, DEFAULT_MAP_SETTINGS } from '@zorion/core';
-import { api, useConfig } from './lib';
+import { Look, api, useConfig } from './lib';
 import { Mascot } from './ui';
 
 /** What the server sends for the crew map (see worker/crewmap.ts). */
@@ -40,6 +40,9 @@ export function MeetupMap({ source, version, height = 320, compact = false }: { 
   const [three, setThree] = useState<boolean | null>(null);
   const engine = useRef<{ update: (d: MapData) => void; set3d: (on: boolean) => void; recentre: () => void; destroy: () => void } | null>(null);
   const settings = config?.maps ?? DEFAULT_MAP_SETTINGS;
+  const dark = useContext(Look).mode === 'dark';
+  const [noCity, setNoCity] = useState(false); // Zorion's own map failed here, so the usual one takes over
+  const city = settings.sg === 'zorion' && !!data?.singapore && !noCity;
 
   useEffect(() => {
     let live = true;
@@ -56,23 +59,38 @@ export function MeetupMap({ source, version, height = 320, compact = false }: { 
     return () => watch.disconnect();
   }, [near, data]);
 
+  // Which engine, and for Zorion's city whether it's day or night. When this changes the map starts again: the app
+  // switched between light and dark, or the first starting point put the meetup in Singapore.
+  const look = city ? (dark ? 'night' : 'day') : 'tiles';
+  const was = useRef(look);
+  useEffect(() => { if (was.current !== look) { was.current = look; stop(); } });
+
   // When the tiles keep failing, the engine is shut down and the flat drawing takes over.
-  const fail = () => { engine.current?.destroy(); engine.current = null; setFlat(true); };
+  const stop = () => { engine.current?.destroy(); engine.current = null; };
+  const fail = () => { stop(); setFlat(true); };
 
   useEffect(() => {
     if (!data || !box.current || flat || !config || !near) return;
     if (engine.current) { engine.current.update(data); return; }
     if (!webgl()) { setFlat(true); return; }
     let cancelled = false;
-    import('./map3d').then(({ createMap }) => {
-      if (cancelled || !box.current) return;
-      engine.current = createMap(box.current, data, settings, { compact, onFail: fail });
-      setThree(settings.start3d);
-    }).catch(() => setFlat(true));
+    const start = city
+      ? import('./city/map').then(({ canDraw, createMap }) => {
+        if (cancelled || !box.current) return;
+        if (!canDraw()) { setNoCity(true); return; }
+        engine.current = createMap(box.current, data, settings, { compact, dark, onFail: () => { stop(); setNoCity(true); } });
+        setThree(settings.start3d);
+      }).catch(() => { stop(); setNoCity(true); })
+      : import('./map3d').then(({ createMap }) => {
+        if (cancelled || !box.current) return;
+        engine.current = createMap(box.current, data, settings, { compact, onFail: fail });
+        setThree(settings.start3d);
+      }).catch(() => setFlat(true));
+    void start;
     return () => { cancelled = true; };
-  }, [data, flat, config, near]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [data, flat, config, near, city, look]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => () => { engine.current?.destroy(); engine.current = null; }, []);
+  useEffect(() => stop, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (failed) return null;
   return (

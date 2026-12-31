@@ -25,6 +25,7 @@ The product rules and screen designs live in the Zorion project on claude.ai ("Z
 
 - Emails beyond sign-in codes: news for hosts, and opt-in updates for guests.
 - Free routed trip times through an OSRM server or openrouteservice.
+- Zorion's own 3D map of Singapore (`apps/app/src/city`), off until an admin picks it under Maps. All 125,523 buildings and the streets are 1,140 small files in `apps/app/public/city/v1` (5.3 MB), built by hand with `scripts/citymap/build.py` from OpenStreetMap buildings and streets (ODbL) and the Singapore Land Authority's National Map Polygon for the coast, reservoirs, rivers and runways (Singapore Open Data Licence); the credit on the map and `NOTICE.txt` must stay. Files are cached for a year, so new map data goes in a new folder (`v2`), not over the old one.
 - Telegram as a second channel for the same updates as email, for hosts and guests.
 
 ## Not built yet

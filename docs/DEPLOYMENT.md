@@ -191,7 +191,7 @@ Every routed service receives starting points and places, never names; the priva
 
 Meetup screens show a 3D map of everyone's route to the middle, then to the place once it's set. It's drawn with MapLibre GL (loaded only when a map is on screen) from free tiles that each person's browser loads straight from the service. Nothing to set up; to change the tiles, go to **Admin portal → Maps → Map tiles**:
 
-- **In Singapore**: OneMap (the Singapore Land Authority basemap, with 3D buildings from OpenFreeMap) or OpenFreeMap.
+- **In Singapore**: Zorion (its own 3D city by day or night, served with the app; off until you pick it; OneMap stands in on devices that can't draw it), OneMap (the Singapore Land Authority basemap, with 3D buildings from OpenFreeMap) or OpenFreeMap.
 - **Everywhere else**: OpenFreeMap, VersaTiles or Maptoolkit (Maptoolkit's free plan is meant for small businesses; check it fits).
 - **If tiles fail to load**: the backups, in order. The map switches by itself.
 - **Look**: start in 3D or flat, 3D buildings, animated routes. Reduced motion on the device always stops the animation, and devices without WebGL get a flat drawing.
