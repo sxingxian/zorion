@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { AVATARS, AVATAR_NAMES, LIMITS, PRO_AVATARS, type Plans, TRAVEL_LABEL, formatPrice } from '@zorion/core';
-import { Link, type Me, type ModeChoice, api, closeSheet, navigate, openPro, useAction, useConfig, useInstall, useSession } from './lib';
+import { type Me, type ModeChoice, api, navigate, openPro, useAction, useConfig, useInstall, useSession } from './lib';
+import { useScene } from './stage';
 import { nikoAsked, nikoHere } from './superior-niko';
-import { Actions, Btn, Check, Chevron, Chip, Codes, Facts, Field, Header, Loading, Mascot, Note, Oops, Pig, Seg, Switch, Toast } from './ui';
+import { Actions, Brand, Btn, Check, Chevron, Codes, Deck, Field, Header, Mascot, Note, Oops, Pig, Pills, Row, Switch, Title, Toast } from './ui';
 import { TelegramLink } from './updates';
 
 /** The sign-in key as a QR code. Drawn on this device, so the key is never sent to an image service. */
@@ -32,7 +33,7 @@ function QrCode({ text }: { text: string }) {
 export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeChoice; setMode: (m: ModeChoice) => void }) {
   const { refresh } = useSession();
   const [run, busy, error, clear] = useAction();
-  const [view, setView] = useState<'main' | 'password' | 'two_step' | 'niko' | 'delete'>(nikoHere() ? 'niko' : 'main');
+  const [view, setView] = useState<'main' | 'more' | 'password' | 'two_step' | 'niko' | 'delete'>(nikoHere() ? 'niko' : 'main');
   const [name, setName] = useState(me.display_name);
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -46,7 +47,7 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
   const [niko, setNiko] = useState<boolean | null>(null);
   const [nikoCode, setNikoCode] = useState<string | null>(null);
   // Read again on the way back from its page: the code may have been used meanwhile.
-  useEffect(() => { if (view === 'main') setNikoCode(null); if (view === 'main' || view === 'niko') { api('GET', '/account/niko').then((r) => setNiko(!!r.linked), () => setNiko(null)); } }, [view]);
+  useEffect(() => { if (view !== 'niko') setNikoCode(null); if (view === 'more' || view === 'niko') { api('GET', '/account/niko').then((r) => setNiko(!!r.linked), () => setNiko(null)); } }, [view]);
   const [editingName, setEditingName] = useState(false);
   // While a Telegram link is open, check again when the host comes back from Telegram.
   useEffect(() => {
@@ -57,22 +58,28 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
     return () => { document.removeEventListener('visibilitychange', back); clearInterval(t); };
   }, [tgLink, refresh]);
   useEffect(() => { if (me.telegram) setTgLink(null); }, [me.telegram]);
+  useScene(view === 'two_step' && !recovery ? { view: 'vote', people: 6, lit: code.length } : { view: 'hero' });
   const pro = me.plan === 'pro';
   const gold = me.features.goldTheme;
   const go = (v: typeof view) => { clear(); setCode(''); setView(v); };
+  const more = () => go('more');
+  const told = <Toast text={toast} onDone={() => setToast(null)} />;
   const patch = (body: unknown) => run(async () => { await api('PATCH', '/account', body); await refresh(); });
 
   if (view === 'password') {
+    const save = async () => { if (next.length >= 10 && !busy && (await run(async () => { await api('POST', '/account/password', { current, next }); await refresh(); }))) { setToast('Password saved'); setCurrent(''); setNext(''); more(); } };
     return (
       <>
-        <Header title={me.has_password ? 'Change password' : 'Add a password'} sub={me.email} onBack={() => go('main')} />
-        <main className="screen" style={{ gap: 14 }}>
-          {me.has_password && <Field label="Current password" type="password" autoComplete="current-password" value={current} onChange={setCurrent} />}
-          <Field label="New password" type="password" autoComplete="new-password" value={next} onChange={setNext} />
-          <p className="small">At least 10 characters. Other devices are signed out.</p>
-          <Oops>{error}</Oops>
-          <Actions><Btn busy={busy} disabled={next.length < 10} onClick={async () => (await run(async () => { await api('POST', '/account/password', { current, next }); await refresh(); })) && (setToast('Password saved'), setCurrent(''), setNext(''), go('main'))}>Save</Btn></Actions>
-        </main>
+        <Header onBack={more} />
+        <Deck name="password">
+          <Title sub="Other devices are signed out.">{me.has_password ? 'Change password' : 'Add a password'}</Title>
+          <form className="stack" style={{ gap: 18 }} onSubmit={(e) => { e.preventDefault(); save(); }}>
+            {me.has_password && <Field label="Current password" type="password" autoComplete="current-password" value={current} onChange={setCurrent} />}
+            <Field label="New password, at least 10 characters" type="password" autoComplete="new-password" value={next} onChange={setNext} />
+            <Oops>{error}</Oops>
+            <Actions><Btn type="submit" busy={busy} disabled={next.length < 10}>Save</Btn></Actions>
+          </form>
+        </Deck>
       </>
     );
   }
@@ -80,179 +87,159 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
     if (recovery) {
       return (
         <>
-          <Header title="Recovery codes" sub="Shown once" />
-          <main className="screen" style={{ gap: 14 }}>
-            <p className="small" style={{ fontSize: 14 }}>Two-step is on. Keep these safe: each signs you in once if you lose your authenticator.</p>
-            <div className="card grid2" style={{ fontFamily: 'monospace', fontSize: 16, fontWeight: 700 }}>{recovery.map((r) => <span key={r}>{r}</span>)}</div>
-            <Actions><Btn onClick={() => { setRecovery(null); setSetup(null); go('main'); }}>Saved them</Btn></Actions>
-          </main>
+          <Brand />
+          <Deck name="recovery">
+            <Title sub="Two-step is on. Keep these safe: each signs you in once if you lose your authenticator. They're shown only now.">Recovery codes</Title>
+            <div className="secret" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px 16px' }}>{recovery.map((r) => <span key={r}>{r}</span>)}</div>
+            <Actions><Btn onClick={() => { setRecovery(null); setSetup(null); more(); }}>Saved them</Btn></Actions>
+          </Deck>
         </>
       );
     }
+    const off = async (c: string) => { if (await run(async () => { await api('POST', '/account/two-step/disable', { code: c }); await refresh(); })) more(); else setCode(''); };
+    const on = async (c: string) => { if (!(await run(async () => { const r = await api('POST', '/account/two-step/enable', { code: c }); await refresh(); setRecovery(r.recovery); }))) setCode(''); };
+    const codes = (send: (c: string) => void) => <Codes length={6} value={code} onChange={(c) => { clear(); setCode(c); }} onFull={send} wrong={!!error} locked={busy} label="Authenticator code" />;
     if (me.totp_enabled) {
       return (
         <>
-          <Header title="Two-step verification" sub="On" onBack={() => go('main')} />
-          <main className="screen" style={{ gap: 14 }}>
-            <h2 className="display h1">Turn it off</h2>
-            <p className="small" style={{ fontSize: 14 }}>Enter an authenticator code to confirm.</p>
-            <Codes length={6} value={code} onChange={setCode} label="Authenticator code" />
+          <Header onBack={more} />
+          <Deck name="two_step_off">
+            <Title sub="Enter an authenticator code to turn it off.">Two-step is on</Title>
+            {codes(off)}
             <Oops>{error}</Oops>
-            <Actions><Btn kind="second" busy={busy} disabled={code.length !== 6} onClick={async () => (await run(async () => { await api('POST', '/account/two-step/disable', { code }); await refresh(); })) && go('main')}>Turn off</Btn></Actions>
-          </main>
+            <Actions><Btn kind="second" busy={busy} disabled={code.length !== 6} onClick={() => off(code)}>Turn off</Btn></Actions>
+          </Deck>
         </>
       );
     }
     return (
       <>
-        <Header title="Two-step verification" sub="Off" onBack={() => go('main')} />
-        <main className="screen" style={{ gap: 14 }}>
-          {!setup ? (
-            <>
-              <p className="small" style={{ fontSize: 14 }}>Sign-in will ask for your authenticator as well as your email code or password.</p>
-              <Oops>{error}</Oops>
-              <Actions><Btn busy={busy} onClick={() => run(async () => setSetup(await api('POST', '/account/two-step/setup')))}>Set up</Btn></Actions>
-            </>
-          ) : (
-            <>
-              <h2 className="display h1">Add Zorion to your app</h2>
-              <QrCode text={setup.uri} />
-              <p className="small center">Scan with your authenticator app.</p>
-              <a className="btn second" href={setup.uri}>Open authenticator app</a>
-              <Facts rows={[['Key', <span style={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>{setup.secret}</span>]]} />
-              <p className="small">Then enter the code it shows.</p>
-              <Codes length={6} value={code} onChange={setCode} label="Authenticator code" />
-              <Oops>{error}</Oops>
-              <Actions><Btn busy={busy} disabled={code.length !== 6} onClick={() => run(async () => { const r = await api('POST', '/account/two-step/enable', { code }); await refresh(); setRecovery(r.recovery); })}>Turn on</Btn></Actions>
-            </>
-          )}
-        </main>
+        <Header onBack={more} />
+        {!setup ? (
+          <Deck name="two_step">
+            <Title sub="Signing in will ask for your authenticator as well as your email code or password.">Two-step sign-in</Title>
+            <Oops>{error}</Oops>
+            <Actions><Btn busy={busy} onClick={() => run(async () => setSetup(await api('POST', '/account/two-step/setup')))}>Set up</Btn></Actions>
+          </Deck>
+        ) : (
+          <Deck name="two_step_setup">
+            <Title sub="Scan this with your authenticator app, then enter the code it shows.">Add Zorion to your app</Title>
+            <QrCode text={setup.uri} />
+            <Row title="On this device?" meta={<span className="secret" style={{ fontSize: 14 }}>{setup.secret}</span>}><a className="pill" href={setup.uri}>Open app</a></Row>
+            {codes(on)}
+            <Oops>{error}</Oops>
+            <Actions><Btn busy={busy} disabled={code.length !== 6} onClick={() => on(code)}>Turn on</Btn></Actions>
+          </Deck>
+        )}
       </>
     );
   }
   if (view === 'niko') {
     return (
       <>
-        <Header title="Superior Niko" sub={niko ? 'Linked' : 'Not linked'} onBack={() => go('main')} />
-        <main className="screen" style={{ gap: 14 }}>
-          <p>Superior Niko can see what you see here: your meetups, who is coming, the votes, and the trip times you see. Its AI reads votes and trip times only if you say yes there. It can't change anything, and never sees where a guest starts, emails or your meetup links.</p>
+        <Header onBack={more} />
+        <Deck name="niko">
+          <Title sub={niko ? 'Linked' : 'Not linked'}>Superior Niko</Title>
+          <p style={{ lineHeight: 1.5 }}>Superior Niko can see what you see here: your meetups, who is coming, the votes, and the trip times you see. Its AI reads votes and trip times only if you say yes there. It can't change anything, and never sees where a guest starts, emails or your meetup links.</p>
           {nikoCode && (
-            <div role="status" className="stack" style={{ gap: 8 }}>
-              <strong aria-label={[...nikoCode].join(' ')} style={{ fontSize: 30, letterSpacing: '0.12em', textAlign: 'center' }}>{nikoCode.slice(0, 4)}-{nikoCode.slice(4)}</strong>
-              <p className="small">Type this code into Superior Niko, on Zorion's page. It works once, for ten minutes. Only type it into your own Superior Niko.</p>
+            <div role="status" className="stack">
+              <strong className="t wide" aria-label={[...nikoCode].join(' ')} style={{ letterSpacing: '0.06em' }}>{nikoCode.slice(0, 4)}-{nikoCode.slice(4)}</strong>
+              <p className="m">Type this code into Superior Niko, on Zorion's page. It works once, for ten minutes. Only type it into your own Superior Niko.</p>
             </div>
           )}
           <Oops>{error}</Oops>
           <Actions>
             <Btn kind={niko || nikoCode ? 'second' : undefined} busy={busy} onClick={() => run(async () => setNikoCode((await api('POST', '/account/niko', {})).code))}>{nikoCode ? 'Make another code' : 'Make a code'}</Btn>
-            {niko && <Btn kind="second" busy={busy} onClick={async () => (await run(async () => { await api('POST', '/account/niko/end', {}); })) && (setToast('Superior Niko is unlinked'), go('main'))}>End the link</Btn>}
+            {niko && <Btn kind="second" busy={busy} onClick={async () => (await run(async () => { await api('POST', '/account/niko/end', {}); })) && (setToast('Superior Niko is unlinked'), more())}>End the link</Btn>}
           </Actions>
-        </main>
+        </Deck>
       </>
     );
   }
   if (view === 'delete') {
     return (
       <>
-        <Header title="Delete account" sub={me.email} onBack={() => go('main')} />
-        <main className="screen" style={{ gap: 14 }}>
-          <Note>This deletes your account and all your meetups. It can't be undone.</Note>
+        <Header onBack={more} />
+        <Deck name="delete">
+          <Title sub="This deletes your account and all your meetups. It can't be undone.">Delete account?</Title>
           <Field label="Type your email to confirm" type="email" value={confirm} onChange={setConfirm} />
           <Oops>{error}</Oops>
-          <Actions><Btn kind="second" busy={busy} disabled={confirm.trim().toLowerCase() !== me.email} onClick={async () => (await run(async () => { await api('POST', '/account/delete', { email: confirm }); await refresh(); })) && navigate('/', true)}>Delete everything</Btn></Actions>
-        </main>
+          <Actions><Btn onClick={more}>Keep it</Btn><Btn kind="second" className="danger" busy={busy} disabled={confirm.trim().toLowerCase() !== me.email} onClick={async () => (await run(async () => { await api('POST', '/account/delete', { email: confirm }); await refresh(); })) && navigate('/', true)}>Delete everything</Btn></Actions>
+        </Deck>
+      </>
+    );
+  }
+  if (view === 'more') {
+    return (
+      <>
+        <Header onBack={() => go('main')} />
+        <Deck name="more">
+          <Title sub={me.email}>Updates and sign-in</Title>
+          <Oops>{error}</Oops>
+          <section className="group"><h2 className="l">Updates</h2>
+            <div>
+              <Switch on={me.notify} title="Email" meta="Votes in, replies changed" onChange={(notify) => patch({ notify })} />
+              {me.telegram_ready && (tgLink && !me.telegram
+                ? <TelegramLink url={tgLink} onCancel={() => setTgLink(null)} />
+                : (
+                  <Row title="Telegram" meta={me.telegram ? 'Connected' : 'Same updates as email'}>
+                    {me.telegram
+                      ? <button type="button" className="pill" disabled={busy} onClick={() => run(async () => { await api('POST', '/account/telegram/stop', {}); await refresh(); })}>Disconnect</button>
+                      : <button type="button" className="pill" disabled={busy} onClick={() => run(async () => setTgLink((await api('POST', '/account/telegram', {})).url))}>Connect</button>}
+                  </Row>
+                ))}
+            </div>
+          </section>
+          <section className="group"><h2 className="l">Sign-in</h2>
+            <div>
+              <Row title="Password" onClick={() => go('password')}><span className="m">{me.has_password ? 'Change' : 'Add'}</span><Chevron /></Row>
+              <Row title="Two-step" onClick={() => go('two_step')}><span className="m">{me.totp_enabled ? 'On' : 'Off'}</span><Chevron /></Row>
+              {(niko || nikoAsked()) && <Row title="Superior Niko" meta="Linked app" onClick={() => go('niko')}><span className="m">{niko ? 'Linked' : 'Link'}</span><Chevron /></Row>}
+              {install.can && <Row title="Add to home screen" onClick={install.install}><span className="m">Install</span><Chevron /></Row>}
+            </div>
+          </section>
+          <div className="wraps">
+            <button type="button" className="pill" disabled={busy} onClick={() => run(async () => { await api('POST', '/auth/sign-out'); await refresh(); navigate('/', true); })}>Sign out</button>
+            <a className="pill" href="/api/account/export" download="zorion-data.json">Export my data</a>
+            <button type="button" className="pill danger" onClick={() => go('delete')}>Delete account</button>
+          </div>
+          {told}
+        </Deck>
       </>
     );
   }
   return (
     <>
-      <Header title="Account" back="/" />
-      <main className="screen" style={{ gap: 20 }}>
-        <div className="row" style={{ gap: 14 }}>
-          <Link to="/account/pig" className="pigedit" aria-label="Change your pig"><Pig avatar={me.avatar} size={64} /><span aria-hidden="true">✎</span></Link>
-          {editingName ? (
-            <form className="grow row" style={{ alignItems: 'flex-end' }} onSubmit={async (e) => { e.preventDefault(); if (await patch({ displayName: name })) { setEditingName(false); setToast('Name saved'); } }}>
-              <div className="grow"><Field label="Your name" value={name} max={LIMITS.inviteeName} onChange={setName} /></div>
-              <button className="btn sm" style={{ minHeight: 52 }} disabled={busy || !name.trim()}>Save</button>
-            </form>
-          ) : (
-            <>
-              <div className="grow stack" style={{ gap: 0 }}><strong style={{ fontSize: 17 }}>{me.display_name}</strong><span className="small" style={{ fontSize: 14 }}>{me.email}</span></div>
-              <button className="btn second sm" onClick={() => setEditingName(true)}>Edit name</button>
-            </>
-          )}
-        </div>
-        <Oops>{error}</Oops>
-        <div className="card row between" style={{ padding: '14px 16px' }}>
-          <div className="stack" style={{ gap: 0 }}><strong style={{ fontWeight: 800 }}>{pro ? 'Pro' : 'Free'}</strong><span className="small">{pro ? proLine(me) : `Up to ${me.features.groupSize} people${me.features.ads ? ', with ads' : ''}`}</span></div>
-          {pro && !me.pro.paid ? null : pro ? <button className="btn second sm" disabled={busy} onClick={() => run(async () => { location.href = (await api('POST', '/billing/portal')).url; })}>Manage</button> : <button className="btn sm" onClick={openPro}>Upgrade</button>}
-        </div>
-        <div className="group"><span className="label">Appearance</span>
-          <Seg value={modeChoice} onChange={setMode} options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'auto', label: 'Auto' }]} />
-          {gold && <div style={{ marginTop: 8 }}><Seg value={me.theme} onChange={(theme) => patch({ theme })} options={[{ value: 'gold', label: 'Gold' }, { value: 'pink', label: 'Pink' }]} /></div>}
-        </div>
-        <div className="group"><span className="label">Updates</span>
-          <div className="stack">
-            <Switch on={me.notify} title="Email" meta="Votes in, replies changed" onChange={(notify) => run(async () => { await api('PATCH', '/account', { notify }); await refresh(); })} />
-            {me.telegram_ready && (tgLink && !me.telegram
-              ? <TelegramLink url={tgLink} onCancel={() => setTgLink(null)} />
-              : (
-                <div className="switch" style={{ cursor: 'default' }}>
-                  <span className="grow stack" style={{ gap: 0 }}><strong style={{ fontWeight: 800 }}>Telegram</strong><span className="small">{me.telegram ? 'Connected' : 'Same updates as email'}</span></span>
-                  {me.telegram
-                    ? <button type="button" className="btn second sm" disabled={busy} onClick={() => run(async () => { await api('POST', '/account/telegram/stop', {}); await refresh(); })}>Disconnect</button>
-                    : <button type="button" className="btn second sm" disabled={busy} onClick={() => run(async () => setTgLink((await api('POST', '/account/telegram', {})).url))}>Connect</button>}
-                </div>
-              ))}
-          </div>
-        </div>
-        {install.can && <div className="group"><span className="label">App</span><div className="list"><button className="li" onClick={install.install}><strong>Add to home screen</strong><span className="row small">Install <Chevron /></span></button></div></div>}
-        <div className="group"><span className="label">Sign-in</span>
-          <div className="list">
-            <button className="li" onClick={() => go('password')}><strong>Password</strong><span className="row small">{me.has_password ? 'Change' : 'Add'} <Chevron /></span></button>
-            <button className="li" onClick={() => go('two_step')}><strong>Two-step</strong><span className="row small">{me.totp_enabled ? 'On' : 'Off'} <Chevron /></span></button>
-          </div>
-        </div>
-        {(niko || nikoAsked()) && <div className="group"><span className="label">Linked apps</span>
-          <div className="list"><button className="li" onClick={() => go('niko')}><strong>Superior Niko</strong><span className="row small">{niko ? 'Linked' : 'Link'} <Chevron /></span></button></div>
-        </div>}
-        <div className="grid3">
-          <a className="btn second sm" style={{ width: '100%' }} href="/api/account/export" download="zorion-data.json">Export</a>
-          <button className="btn second sm" style={{ width: '100%' }} onClick={() => run(async () => { await api('POST', '/auth/sign-out'); await refresh(); navigate('/', true); })}>Sign out</button>
-          <button className="btn second sm danger" style={{ width: '100%' }} onClick={() => go('delete')}>Delete</button>
-        </div>
-        <Toast text={toast} onDone={() => setToast(null)} />
-      </main>
-    </>
-  );
-}
-
-/** Pick the pig that stands for you. Guests see it on your meetups. */
-export function PickPig({ me }: { me: Me }) {
-  const { refresh } = useSession();
-  const [pick, setPick] = useState(me.avatar ?? 'chef');
-  const [run, busy, error] = useAction();
-  const gold = me.features.goldTheme;
-  return (
-    <>
-      <Header title="Your pig" back="/account" />
-      <main className="screen" style={{ gap: 18 }}>
-        <div className="stack center" style={{ alignItems: 'center', gap: 10, padding: '6px 0' }}><Pig avatar={pick} size={132} motion="wiggle" label={AVATAR_NAMES[pick as keyof typeof AVATAR_NAMES]} /><p className="small" style={{ fontSize: 14 }}>Guests see this on your meetups.</p></div>
-        <div className="grid3 stagger" role="radiogroup" aria-label="Pigs">
-          {AVATARS.map((k, i) => {
+      <Header back="/" />
+      <Deck name="account">
+        <Title side={<span className="m">Guests see it too</span>}>Your pig</Title>
+        <div className="pigs" role="radiogroup" aria-label="Your pig">
+          {AVATARS.map((k) => {
             const locked = PRO_AVATARS.includes(k) && !gold;
             return (
-              <button key={k} type="button" className="pigtile" role="radio" aria-checked={pick === k} aria-label={`${AVATAR_NAMES[k]}${locked ? ' (Pro)' : ''}`} onClick={() => (locked ? openPro() : setPick(k))}>
-                <Pig avatar={k} size={56} motion={pick === k ? 'wiggle' : 'bob'} delay={i * 180} />
-                <span>{AVATAR_NAMES[k]}</span>
-                {locked && <span className="chip pro" style={{ position: 'absolute', top: 6, right: 6 }}>Pro</span>}
+              <button key={k} type="button" className="pigbtn" role="radio" aria-checked={me.avatar === k} aria-label={`${AVATAR_NAMES[k]}${locked ? ' (Pro)' : ''}`} disabled={busy} onClick={() => (locked ? openPro() : patch({ avatar: k }))}>
+                <Pig avatar={k} size={56} motion={me.avatar === k ? 'wiggle' : 'none'} />{locked && <span className="tag">Pro</span>}
               </button>
             );
           })}
         </div>
         <Oops>{error}</Oops>
-        <Actions><Btn busy={busy} disabled={pick === me.avatar} onClick={async () => (await run(async () => { await api('PATCH', '/account', { avatar: pick }); await refresh(); })) && navigate('/account')}>Save</Btn></Actions>
-      </main>
+        <div>
+          {editingName ? (
+            <form className="r inline" style={{ paddingBottom: 12 }} onSubmit={async (e) => { e.preventDefault(); if (name.trim() && (await patch({ displayName: name }))) { setEditingName(false); setToast('Name saved'); } }}>
+              <Field label="Your name" value={name} max={LIMITS.inviteeName} onChange={setName} focus />
+              <button type="submit" className="pill" disabled={busy || !name.trim()}>Save</button>
+            </form>
+          ) : <Row title={me.display_name} meta={me.email}><button type="button" className="pill" onClick={() => setEditingName(true)}>Edit name</button></Row>}
+          <Row title="Appearance"><div style={{ width: 216 }}><Pills label="Appearance" value={modeChoice} onChange={setMode} options={[{ value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }, { value: 'auto', label: 'Auto' }]} /></div></Row>
+          {gold && <Row title="Theme"><div style={{ width: 142 }}><Pills label="Theme" value={me.theme} onChange={(theme) => patch({ theme })} options={[{ value: 'pink', label: 'Pink' }, { value: 'gold', label: 'Gold' }]} /></div></Row>}
+          <Row title={pro ? 'Zorion Pro' : 'Free'} meta={pro ? proLine(me) : `Up to ${me.features.groupSize} people${me.features.ads ? ', with ads' : ''}`}>
+            {pro ? me.pro.paid && <button type="button" className="pill" disabled={busy} onClick={() => run(async () => { location.href = (await api('POST', '/billing/portal')).url; })}>Manage</button> : <button type="button" className="pill" onClick={openPro}>Upgrade</button>}
+          </Row>
+          <Row title="Updates and sign-in" meta="Email, Telegram, password, sign out" onClick={more}><Chevron /></Row>
+        </div>
+        {told}
+      </Deck>
     </>
   );
 }
@@ -290,33 +277,34 @@ export function Pro({ me, sheet = false }: { me: Me; sheet?: boolean }) {
   const options = (['yearly', 'monthly'] as const).filter((p) => !price || price[p] > 0);
   useEffect(() => { if (price && !price[period] && options[0]) setPeriod(options[0]); }, [price, period, options]);
   const onSale = !!price && (price.monthly > 0 || price.yearly > 0);
-  return (
-    <main className="screen" style={{ padding: sheet ? 0 : '20px 20px 26px', gap: 16 }}>
-      {!sheet && <div className="row" style={{ justifyContent: 'flex-end' }}><a className="sq" href="/" aria-label="Close" onClick={(e) => { e.preventDefault(); if (history.length > 1) history.back(); else navigate('/'); }}>✕</a></div>}
-      <div className="stack center" style={{ alignItems: 'center', gap: 10 }}><Mascot size={128} bob label="Zorion in gold star sunglasses" /><h1 className="display h0">Zorion Pro</h1></div>
-      {config && <ul className="stack" style={{ listStyle: 'none', margin: 0, padding: 0, gap: 10 }}>{benefits(config.plans).map((b, i) => <li key={b} className="row rise" style={{ animationDelay: `${0.1 + i * 0.08}s` }}><Check />{b}</li>)}</ul>}
-      {me.plan === 'pro' ? <Note ok>{me.pro.givenUntil && !me.pro.paid ? `You're on Pro until ${proDate(me.pro.givenUntil)}.` : "You're on Pro."}</Note> : !config ? <Loading /> : !onSale ? <Note>Pro isn't on sale yet.</Note> : (
+  const inner = (
+    <>
+      <div className="row" style={{ gap: 16 }}>{sheet && <Mascot size={92} label="Zorion in gold star sunglasses" />}<h1 className="t big">Zorion Pro</h1></div>
+      {config && <ul className="stack" style={{ gap: 12 }}>{benefits(config.plans).map((b) => <li key={b} className="row"><Check />{b}</li>)}</ul>}
+      {me.plan === 'pro' ? <Note>{me.pro.givenUntil && !me.pro.paid ? `You're on Pro until ${proDate(me.pro.givenUntil)}.` : "You're on Pro."}</Note> : !config ? <p className="m" role="status">Loading</p> : !onSale ? <Note>Pro isn't on sale yet.</Note> : (
         <>
-          <div className="grid2" role="radiogroup" aria-label="Billing period">
-            {options.map((p) => <button key={p} className="theme-tile" style={{ minHeight: 72 }} role="radio" aria-checked={period === p} aria-pressed={period === p} onClick={() => setPeriod(p)}><span style={{ fontSize: 13, fontWeight: 700 }}>{p === 'yearly' ? 'Yearly' : 'Monthly'}</span><span style={{ fontWeight: 800 }}>{formatPrice(price![p])}{p === 'yearly' ? ' / year' : ' / month'}</span></button>)}
+          <div className="row" role="radiogroup" aria-label="Billing period">
+            {options.map((p) => <button key={p} type="button" className="plan" role="radio" aria-checked={period === p} onClick={() => setPeriod(p)}><span>{p === 'yearly' ? 'Yearly' : 'Monthly'}</span><strong style={{ fontSize: 18 }}>{formatPrice(price![p])}{p === 'yearly' ? ' a year' : ' a month'}</strong></button>)}
           </div>
           <Oops>{error}</Oops>
-          <div className="push stack" style={{ gap: 10 }}>
+          <div className="stack">
             <Btn busy={busy} onClick={() => run(async () => { location.href = (await api('POST', '/billing/checkout', { period })).url; })}>Continue</Btn>
-            <p className="small center">Cancel any time.</p>
+            <p className="m center">Cancel any time.</p>
           </div>
         </>
       )}
-    </main>
+    </>
   );
+  if (sheet) return inner;
+  return <><Header onBack={() => (history.length > 1 ? history.back() : navigate('/'))} /><Deck name="pro">{inner}</Deck></>;
 }
 
 export function ProWelcome() {
+  useScene({ view: 'hero' });
   return (
-    <main className="screen" style={{ padding: '20px 20px 26px', gap: 20 }}>
-      <div className="grow row" style={{ justifyContent: 'center', alignItems: 'flex-end' }}><Mascot size={260} full bob label="Zorion as a superstar" /></div>
-      <div className="stack center rise" style={{ alignItems: 'center', gap: 10 }}><Chip kind="pro">Pro</Chip><h1 className="display h0">You're on Pro</h1><p style={{ color: 'var(--muted)' }}>It may take a moment to show.</p></div>
-      <Btn to="/">Done</Btn>
-    </main>
+    <>
+      <Brand to="/" />
+      <Deck name="pro_welcome"><Title size="hero" sub="It may take a moment to show.">You're on Pro</Title><Actions><Btn to="/">Done</Btn></Actions></Deck>
+    </>
   );
 }

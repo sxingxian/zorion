@@ -1,15 +1,16 @@
 import { StrictMode, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import '@fontsource-variable/bricolage-grotesque';
+import '@fontsource-variable/bricolage-grotesque/standard.css';
 import '@fontsource-variable/rubik';
 import './theme.css';
-import { Account, PickPig, Pro, ProWelcome } from './account';
+import { Account, Pro, ProWelcome } from './account';
 import { SignIn } from './auth';
-import { GuestFlow, GuestPane, useGuestMeetup } from './guestflow';
-import { Create, Home, HostMeetup, HostPane, useMeetup } from './host';
+import { GuestFlow, useGuestMeetup } from './guestflow';
+import { Create, Home, HostMeetup, useMeetup } from './host';
 import { ApiError, type Me, Session, api, match, navigate, useMode, usePath } from './lib';
 import { useEmailLink } from './updates';
 import { Shell } from './shell';
+import { Stage } from './stage';
 import { noteNiko } from './superior-niko';
 import { Btn, ErrorScreen, Loading, Toast } from './ui';
 
@@ -17,7 +18,7 @@ function HostRoute({ me, id, sub, pid, mode }: { me: Me; id: string; sub?: strin
   const { m, setM, missing } = useMeetup(id);
   const theme = me.features.goldTheme ? me.theme : 'pink';
   return (
-    <Shell me={me} theme={theme} mode={mode} aside={m ? <HostPane m={m} /> : undefined}>
+    <Shell me={me} theme={theme} mode={mode}>
       {missing ? <ErrorScreen title="Meetup not found" text="It may have been deleted, or it belongs to another account." action={<Btn to="/">Back to my meetups</Btn>} /> : m ? <HostMeetup key={`${m.status}:${sub ?? ''}:${pid ?? ''}`} me={me} id={id} sub={sub} pid={pid} m={m} setM={setM} /> : <Loading />}
     </Shell>
   );
@@ -27,7 +28,7 @@ function GuestRoute({ token, me, mode }: { token: string; me: Me | null; mode: '
   const { m, setM, gone, refresh } = useGuestMeetup(token);
   const [notice, clearNotice] = useEmailLink(token, refresh);
   return (
-    <Shell me={me} guest theme={m?.theme ?? 'pink'} mode={mode} aside={m ? <GuestPane m={m} token={token} /> : undefined}>
+    <Shell me={me} guest theme={m?.theme ?? 'pink'} mode={mode}>
       {gone ? <ErrorScreen title="Link not active" text={gone} /> : m ? <GuestFlow token={token} m={m} setM={setM} /> : <Loading />}
       <Toast text={notice} onDone={clearNotice} />
     </Shell>
@@ -52,8 +53,8 @@ function App() {
   }, []);
   useEffect(() => { refresh(); }, [refresh]);
   useEffect(() => {
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#0B0B0D' : '#FFFFFF');
-    document.body.style.background = mode === 'dark' ? '#0B0B0D' : '#FFFFFF';
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', mode === 'dark' ? '#0B0B0D' : '#ECEBF0');
+    document.body.style.background = mode === 'dark' ? '#0B0B0D' : '#ECEBF0';
   }, [mode]);
 
   const guest = match('/j/:token', path);
@@ -73,12 +74,12 @@ function App() {
     else if (m2) page = <HostRoute me={me} id={m2.id!} sub={m2.sub} mode={mode} />;
     else if (m1) page = <HostRoute me={me} id={m1.id!} mode={mode} />;
     else {
-      const inner = path === '/new' ? <Create me={me} /> : path === '/account' ? <Account me={me} modeChoice={modeChoice} setMode={setMode} /> : path === '/account/pig' ? <PickPig me={me} /> : path === '/pro' ? <Pro me={me} /> : path === '/pro/welcome' ? <ProWelcome /> : <Home me={me} />;
+      const inner = path === '/new' ? <Create me={me} /> : path.startsWith('/account') ? <Account me={me} modeChoice={modeChoice} setMode={setMode} /> : path === '/pro' ? <Pro me={me} /> : path === '/pro/welcome' ? <ProWelcome /> : <Home me={me} />;
       const proPage = path.startsWith('/pro');
-      page = <Shell me={me} theme={proPage ? 'gold' : theme} mode={proPage ? 'dark' : mode} wide={path === '/'}>{inner}</Shell>;
+      page = <Shell me={me} theme={proPage ? 'gold' : theme} mode={proPage ? 'dark' : mode}>{inner}</Shell>;
     }
   }
-  return <Session.Provider value={{ me: me ?? null, refresh }}>{page}</Session.Provider>;
+  return <Session.Provider value={{ me: me ?? null, refresh }}><Stage />{page}</Session.Provider>;
 }
 
 noteNiko();

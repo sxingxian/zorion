@@ -29,13 +29,13 @@ export const BUILDINGS_TILEJSON = 'https://tiles.openfreemap.org/planet';
 export const SG_TILE_CHOICES: TileSourceKey[] = ['zorion', 'onemap', 'openfreemap'];
 export const WORLD_TILE_CHOICES: TileSourceKey[] = ['openfreemap', 'versatiles', 'maptoolkit'];
 export interface MapSettings { sg: TileSourceKey; world: TileSourceKey; backup: TileSourceKey[]; start3d: boolean; buildings: boolean; animate: boolean }
-export const DEFAULT_MAP_SETTINGS: MapSettings = { sg: 'onemap', world: 'openfreemap', backup: ['openfreemap', 'versatiles'], start3d: true, buildings: true, animate: true };
+export const DEFAULT_MAP_SETTINGS: MapSettings = { sg: 'zorion', world: 'openfreemap', backup: ['openfreemap', 'versatiles'], start3d: true, buildings: true, animate: true };
 export function tidyMapSettings(raw: Partial<Record<string, unknown>>): MapSettings {
   const pick = (v: unknown, allowed: TileSourceKey[], d: TileSourceKey) => (allowed.includes(v as TileSourceKey) ? (v as TileSourceKey) : d);
   const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
   const backup = Array.isArray(raw.backup) ? (raw.backup as unknown[]).filter((k): k is TileSourceKey => WORLD_TILE_CHOICES.includes(k as TileSourceKey)) : DEFAULT_MAP_SETTINGS.backup;
   return {
-    sg: pick(raw.sg, SG_TILE_CHOICES, 'onemap'), world: pick(raw.world, WORLD_TILE_CHOICES, 'openfreemap'), backup: [...new Set(backup)],
+    sg: pick(raw.sg, SG_TILE_CHOICES, 'zorion'), world: pick(raw.world, WORLD_TILE_CHOICES, 'openfreemap'), backup: [...new Set(backup)],
     start3d: bool(raw.start3d, true), buildings: bool(raw.buildings, true), animate: bool(raw.animate, true),
   };
 }

@@ -941,7 +941,7 @@ function Maps({ admin }: { admin: AdminUser }) {
   const edit = admin.role === 'super';
   const st = d.settings as R;
   const setting = (body: R) => run(async () => { await call('PUT', '/settings', body); reload(); }, 'Saved');
-  const tilesSg = (st.map_tiles_sg ?? 'onemap') as TileSourceKey;
+  const tilesSg = (st.map_tiles_sg ?? 'zorion') as TileSourceKey;
   const tilesWorld = (st.map_tiles_world ?? 'openfreemap') as TileSourceKey;
   const backup = ((st.map_tiles_backup ?? ['openfreemap', 'versatiles']) as TileSourceKey[]);
   const move = (k: TileSourceKey, by: number) => { const list = [...backup]; const i = list.indexOf(k); const j = i + by; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j]!, list[i]!]; setting({ map_tiles_backup: list }); };

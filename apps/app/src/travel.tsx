@@ -1,5 +1,5 @@
 // Ways to get there, shared by the host's forms and the guest's start step.
-import { Seg, Switch, Chip } from './ui';
+import { Row, Switch } from './ui';
 import { openPro } from './lib';
 
 export type TravelMode = 'walk' | 'transit' | 'cycle' | 'drive';
@@ -19,12 +19,7 @@ export const travelOptions = (allowed: string[], pro: string[] | undefined, curr
 export function GuestTravelSwitch({ on, onChange, allowed, offered, mode }: { on: boolean; onChange: (v: boolean) => void; allowed: boolean; offered: boolean; mode: TravelMode }) {
   if (!allowed && !offered) return null;
   if (!allowed) {
-    return (
-      <button type="button" className="switch locked" onClick={openPro}>
-        <span className="grow stack" style={{ gap: 2, textAlign: 'left' }}><b>Guests pick their own</b><span className="small">Each guest picks how they travel.</span></span>
-        <Chip kind="pro">Pro</Chip>
-      </button>
-    );
+    return <Row title="Guests pick their own" meta="Each guest picks how they travel." onClick={openPro}><span className="tag">Pro</span></Row>;
   }
   return <Switch on={on} onChange={onChange} title="Guests pick their own" meta={on ? `${travelLabel(mode)} is the default. Each trip time uses how that person travels.` : `Off: everyone's time uses ${travelLabel(mode)}.`} />;
 }
