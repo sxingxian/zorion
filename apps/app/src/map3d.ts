@@ -5,14 +5,13 @@ import * as maplibregl from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { Feature, FeatureCollection } from 'geojson';
-import { AVATAR_ART, AVATAR_VIEWBOX, type Avatar, BUILDINGS_TILEJSON, ICONS, type MapSettings, TILE_SOURCES, type TileSourceKey } from '@zorion/core';
-import type { MapData } from './meetupmap';
+import { BUILDINGS_TILEJSON, type MapSettings, TILE_SOURCES, type TileSourceKey } from '@zorion/core';
+import type { Room } from './city/map';
+import { type MapData, type Mark, framed, marks, reducedMotion } from './mapmarks';
 
 maplibregl.setWorkerUrl(workerUrl);
 
 const DASHES: number[][] = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0], [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5]];
-const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 function circle(lng: number, lat: number, metres: number): [number, number][] {
   const out: [number, number][] = [];
@@ -25,7 +24,7 @@ function circle(lng: number, lat: number, metres: number): [number, number][] {
 
 /** Tile choices in order: the admin's choice for this region, then the backups. */
 function tileOrder(data: MapData, s: MapSettings): TileSourceKey[] {
-  const first = data.singapore ? s.sg : s.world;
+  const first = !data.singapore ? s.world : s.sg === 'zorion' ? 'onemap' : s.sg; // here only when Zorion's own map can't run
   return [...new Set([first, ...s.backup].filter((k) => !TILE_SOURCES[k].singaporeOnly || data.singapore))];
 }
 
@@ -50,13 +49,14 @@ function styleFor(key: TileSourceKey, buildings: boolean): maplibregl.StyleSpeci
   return src.style!;
 }
 
-export function createMap(container: HTMLElement, first: MapData, settings: MapSettings, opts: { compact?: boolean; onFail: () => void }) {
+export function createMap(container: HTMLElement, first: MapData, settings: MapSettings, opts: { room: Room; picks: readonly string[]; onMoved: (moved: boolean) => void; onFail: () => void }) {
   let data = first;
+  let { room, picks } = opts;
   const order = tileOrder(data, settings);
   let tileIndex = 0;
   let errors = 0;
   let three = settings.start3d;
-  const animate = settings.animate && !reduced();
+  const animate = settings.animate && !reducedMotion();
   const markers: maplibregl.Marker[] = [];
 
   const map = new maplibregl.Map({
@@ -67,7 +67,6 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
     pitch: three ? 55 : 0,
     bearing: three ? -18 : 0,
     attributionControl: { compact: true },
-    cooperativeGestures: opts.compact,
     maxPitch: 70,
     // Sharp enough on any screen; drawing at 3x on high-density phones costs over twice the work for no visible gain.
     pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
@@ -102,55 +101,25 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
     map.addLayer({ id: 'routes-dash', type: 'line', source: 'routes', layout: { 'line-join': 'round' }, paint: { 'line-color': ['match', ['get', 'kind'], 'rough', '#6b6b74', '#0b0b0d'], 'line-width': ['match', ['get', 'kind'], 'you', 6, 4], 'line-dasharray': DASHES[0]! } });
   }
 
-  // Markers. The pig only ever means you, at your exact start. The middle is a neutral ring; places to vote on
-  // are numbered; where you're meeting gets the pink pin with the winning food's icon. Others who share their
-  // pin show an initial and their name; everyone else is a rough area drawn on the map itself.
+  let shown: Mark[] = [];
+  const showPicks = () => { for (const m of shown) if (m.place) m.el.classList.toggle('on', picks.includes(m.place)); };
   function placeMarkers() {
     markers.splice(0).forEach((m) => m.remove());
-    const add = (html: string, lng: number, lat: number, anchor: maplibregl.PositionAnchor, label: string) => {
-      const el = document.createElement('div');
-      el.className = 'mk';
-      el.innerHTML = html;
-      el.setAttribute('role', 'img');
-      el.setAttribute('aria-label', label);
-      markers.push(new maplibregl.Marker({ element: el, anchor }).setLngLat([lng, lat]).addTo(map));
-    };
-    const venue = data.dest?.kind === 'place' ? data.places.find((p) => p.chosen) : undefined;
-    const voting = !venue && data.places.length > 0;
-    // Each marker's own box is the round part, centred on its point; labels hang outside it (see theme.css).
-    if (data.middle && !venue) add(`<span class="mk-mid${voting ? ' small' : ''}"></span>${voting ? '' : '<span class="mk-tag light below">Middle</span>'}`, data.middle.lng, data.middle.lat, 'center', 'The middle');
-    if (venue) {
-      const icon = data.icon && ICONS[data.icon] ? `<svg x="9" y="7" width="22" height="22" viewBox="0 0 24 24">${ICONS[data.icon]}</svg>` : '<circle cx="20" cy="18" r="5" fill="#0b0b0d"></circle>';
-      add(`<svg class="mk-venue" viewBox="0 0 40 50" width="44" height="55" aria-hidden="true"><path d="M20 48 C20 48 4 31 4 18 A16 16 0 1 1 36 18 C36 31 20 48 20 48 Z" fill="#ffa6fc" stroke="#0b0b0d" stroke-width="3" stroke-linejoin="round"></path>${icon}</svg><span class="mk-tag above">${esc(venue.name)}</span>`, venue.lng, venue.lat, 'bottom', `Meeting at ${esc(venue.name)}`);
-    } else {
-      for (const p of data.places) add(`<span class="mk-num">${p.n}</span>`, p.lng, p.lat, 'center', `${p.n}. ${esc(p.name)}`);
-    }
-    for (const p of data.people) {
-      if (p.kind === 'shared') add(`<span class="mk-ini">${esc([...(p.name ?? '?')][0]!.toUpperCase())}</span><span class="mk-tag light right">${esc(p.name ?? '')}</span>`, p.lng, p.lat, 'center', esc(p.name ?? ''));
-    }
-    const you = data.people.find((p) => p.kind === 'you');
-    if (you) {
-      const pig = (data.avatar && data.avatar in AVATAR_ART ? data.avatar : 'plain') as Avatar;
-      add(`<span class="mk-you"><svg viewBox="${AVATAR_VIEWBOX}" width="38" height="38" aria-hidden="true">${AVATAR_ART[pig]}</svg></span><span class="mk-tag below">You</span>`, you.lng, you.lat, 'center', 'You');
-    }
+    shown = marks(data);
+    for (const m of shown) markers.push(new maplibregl.Marker({ element: m.el, anchor: m.anchor }).setLngLat([m.lng, m.lat]).addTo(map));
+    showPicks();
   }
 
-  /** What the view frames: the place and you once it's set; the places while voting; otherwise everyone. */
-  function framed(): [number, number][] {
-    const at = (p: { lng: number; lat: number }): [number, number] => [p.lng, p.lat];
-    const venue = data.dest?.kind === 'place' ? data.places.find((p) => p.chosen) : undefined;
-    const you = data.people.filter((p) => p.kind === 'you');
-    if (venue) return [at(venue), ...(you.length ? you : data.people).map(at)];
-    if (data.places.length) return [...data.places.map(at), ...(data.middle ? [at(data.middle)] : [])];
-    return [...data.people.map(at), ...(data.middle ? [at(data.middle)] : [])];
-  }
-
+  let touched = false;
+  map.on('movestart', (e) => { if ((e as { originalEvent?: unknown }).originalEvent && !touched) { touched = true; opts.onMoved(true); } });
   function fit(animateMove = false) {
-    const pts = framed();
+    const pts = framed(data);
     if (pts.length === 0) return;
     const b = new maplibregl.LngLatBounds(pts[0], pts[0]);
     pts.forEach((p) => b.extend(p));
-    map.fitBounds(b, { padding: opts.compact ? 40 : 72, maxZoom: 15.5, pitch: three ? 55 : 0, bearing: three ? -18 : 0, duration: animateMove ? 900 : 0 });
+    if (touched) { touched = false; opts.onMoved(false); }
+    const el = map.getContainer(), [px, py] = [Math.min(64, room.w * 0.14), Math.min(64, room.h * 0.2)];
+    map.fitBounds(b, { padding: { left: room.x + px, right: el.clientWidth - room.x - room.w + px, top: room.y + py + (data.dest?.kind === 'place' ? 52 : 0), bottom: el.clientHeight - room.y - room.h + py }, maxZoom: 15.5, pitch: three ? 55 : 0, bearing: three ? -18 : 0, duration: animateMove ? 900 : 0 });
   }
 
   // Animation: marching dashes along every route, and a dot travelling each one toward the middle.
@@ -204,7 +173,12 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
   map.once('load', () => { placeMarkers(); placeDots(); fit(); resume(); });
 
   return {
-    update(next: MapData) {
+    update(next: MapData, nextRoom: Room, nextPicks: readonly string[]) {
+      const same = next === data, still = Math.abs(nextRoom.h - room.h) + Math.abs(nextRoom.w - room.w) < 9;
+      room = nextRoom;
+      picks = nextPicks;
+      showPicks();
+      if (same) { if (!still && !touched && map.loaded()) fit(true); return; }
       data = next;
       cum = lengths();
       (map.getSource('routes') as maplibregl.GeoJSONSource | undefined)?.setData(routeFeatures());
@@ -213,7 +187,7 @@ export function createMap(container: HTMLElement, first: MapData, settings: MapS
       placeDots();
       fit(true);
     },
-    set3d(on: boolean) { three = on; map.easeTo({ pitch: on ? 55 : 0, bearing: on ? -18 : 0, duration: reduced() ? 0 : 700 }); },
+    set3d(on: boolean) { three = on; map.easeTo({ pitch: on ? 55 : 0, bearing: on ? -18 : 0, duration: reducedMotion() ? 0 : 700 }); },
     recentre() { fit(true); },
     destroy() { cancelAnimationFrame(frame); seen.disconnect(); document.removeEventListener('visibilitychange', resume); markers.forEach((m) => m.remove()); dots.forEach((m) => m.remove()); map.remove(); },
   };

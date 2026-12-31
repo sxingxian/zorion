@@ -941,7 +941,7 @@ function Maps({ admin }: { admin: AdminUser }) {
   const edit = admin.role === 'super';
   const st = d.settings as R;
   const setting = (body: R) => run(async () => { await call('PUT', '/settings', body); reload(); }, 'Saved');
-  const tilesSg = (st.map_tiles_sg ?? 'onemap') as TileSourceKey;
+  const tilesSg = (st.map_tiles_sg ?? 'zorion') as TileSourceKey;
   const tilesWorld = (st.map_tiles_world ?? 'openfreemap') as TileSourceKey;
   const backup = ((st.map_tiles_backup ?? ['openfreemap', 'versatiles']) as TileSourceKey[]);
   const move = (k: TileSourceKey, by: number) => { const list = [...backup]; const i = list.indexOf(k); const j = i + by; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j]!, list[i]!]; setting({ map_tiles_backup: list }); };
@@ -988,8 +988,8 @@ function Maps({ admin }: { admin: AdminUser }) {
         </section>
         <section>
           <h2>Map tiles</h2>
-          <p className="sub">Loaded by each person's browser straight from the service. Free, no key. Changes apply straight away.</p>
-          <div className="field"><span>In Singapore</span>{SG_TILE_CHOICES.map((k) => tileOpt(k === 'onemap' ? 'OneMap' : 'OpenFreeMap', k, tilesSg, 'map_tiles_sg'))}</div>
+          <p className="sub">Zorion's own map comes with the app; the others load in each person's browser straight from the service. Free, no key. Changes apply straight away.</p>
+          <div className="field"><span>In Singapore</span>{SG_TILE_CHOICES.map((k) => tileOpt(TILE_SOURCES[k].name, k, tilesSg, 'map_tiles_sg'))}</div>
           <div className="field"><span>Everywhere else</span>{WORLD_TILE_CHOICES.map((k) => tileOpt(TILE_SOURCES[k].name, k, tilesWorld, 'map_tiles_world'))}</div>
           <div className="field"><span>If tiles fail to load, try</span>
             <div className="order">{backup.map((k, i) => <div className="line flat" key={k}><span className="row"><span className="numb">{i + 1}</span><strong>{TILE_SOURCES[k].name}</strong></span>{edit && <span className="row"><button className="btn" aria-label={`Move ${TILE_SOURCES[k].name} up`} disabled={i === 0} onClick={() => move(k, -1)}>Up</button><button className="btn" aria-label={`Move ${TILE_SOURCES[k].name} down`} disabled={i === backup.length - 1} onClick={() => move(k, 1)}>Down</button></span>}</div>)}</div>

@@ -1,41 +1,21 @@
 import type { ReactNode } from 'react';
 import { Pro } from './account';
-import { Link, Look, type Me, closeSheet, useSheet } from './lib';
-import { Btn, Cross, Mascot, Pig, Plus } from './ui';
+import { Look, type Me, closeSheet, useSheet } from './lib';
+import { useStageLook } from './stage';
+import { Btn, Cross } from './ui';
 
 /**
- * One layout for every size: a slim top bar, then the screen. On a desktop, screens that have one
- * get a second column (the map and "At a glance") that stays in view while the screen scrolls.
+ * The page in front of the city. Each screen brings its own header and deck (ui.tsx); this gives them their colours.
  * Pro and Install open as sheets over whatever is on screen, and closing them goes back to it.
  */
-export function Shell({ children, aside, me, theme, mode, guest = false, wide = false }: { children: ReactNode; aside?: ReactNode; me: Me | null; theme: 'pink' | 'gold'; mode: 'light' | 'dark'; guest?: boolean; wide?: boolean }) {
-  const host = !!me && !guest;
+export function Shell({ children, me, theme, mode, guest = false }: { children: ReactNode; me: Me | null; theme: 'pink' | 'gold'; mode: 'light' | 'dark'; guest?: boolean }) {
   const sheet = useSheet();
+  useStageLook(theme, mode);
   return (
     <Look.Provider value={{ theme, mode }}>
       <div className="app" data-theme={theme} data-mode={mode}>
-        <header className="topbar">
-          <div className="topbar-in">
-            {host ? (
-              <Link to="/" className="brandmark" aria-label="Zorion, your meetups"><Mascot size={34} /><span className="wordmark">Zorion</span></Link>
-            ) : (
-              <span className="brandmark"><Mascot size={34} /><span className="wordmark">Zorion</span></span>
-            )}
-            {host && (
-              <span className="row" style={{ gap: 12 }}>
-                <span className="only-wide"><Btn to="/new" className="sm"><Plus />New meetup</Btn></span>
-                <Link to="/account" className="me" aria-label="Account"><Pig avatar={me.avatar} size={40} /></Link>
-              </span>
-            )}
-          </div>
-        </header>
-        <div className="page">
-          <div className={`layout ${aside ? 'two' : ''}`}>
-            <div className={`main ${aside || wide ? '' : 'narrow'}`}>{children}</div>
-            {aside && <aside className="aside">{aside}</aside>}
-          </div>
-        </div>
-        {host && sheet === 'pro' && <Sheet dark label="Zorion Pro"><Pro me={me} sheet /></Sheet>}
+        <div className="page">{children}</div>
+        {me && !guest && sheet === 'pro' && <Sheet dark label="Zorion Pro"><Pro me={me} sheet /></Sheet>}
         {sheet === 'install' && <Sheet label="Add to home screen"><InstallSteps /></Sheet>}
       </div>
     </Look.Provider>
@@ -46,9 +26,9 @@ export function Shell({ children, aside, me, theme, mode, guest = false, wide = 
 function Sheet({ children, label, dark }: { children: ReactNode; label: string; dark?: boolean }) {
   return (
     <div className="scrim" onClick={closeSheet}>
-      <div className={`sheetbox ${dark ? 'dark' : ''}`} role="dialog" aria-modal="true" aria-label={label} onClick={(e) => e.stopPropagation()} {...(dark ? { 'data-mode': 'dark', 'data-theme': 'gold' } : {})}>
-        <div className="row" style={{ justifyContent: 'flex-end' }}><button className="sq" aria-label="Close" onClick={closeSheet}><Cross /></button></div>
-        {children}
+      <div className="sheetbox" role="dialog" aria-modal="true" aria-label={label} onClick={(e) => e.stopPropagation()} {...(dark ? { 'data-mode': 'dark', 'data-theme': 'gold' } : {})}>
+        <button className="round" aria-label="Close" onClick={closeSheet}><Cross /></button>
+        {dark ? <Look.Provider value={{ theme: 'gold', mode: 'dark' }}>{children}</Look.Provider> : children}
       </div>
     </div>
   );
@@ -63,13 +43,12 @@ function InstallSteps() {
     ['Tap Add', <b key="b" style={{ fontSize: 13 }}>Add</b>],
   ];
   return (
-    <div className="stack" style={{ gap: 18 }}>
-      <h2 className="display h1">Add to home screen</h2>
-      <div className="row"><span className="appicon"><Mascot size={44} /></span><span className="stack" style={{ gap: 0 }}><strong>Zorion</strong><span className="small">Opens full screen</span></span></div>
-      <ol className="stack stagger" style={{ listStyle: 'none', margin: 0, padding: 0, gap: 14 }}>
-        {steps.map(([t, icon], i) => <li key={t} className="row"><span className="num">{i + 1}</span><span className="grow" style={{ fontWeight: 600 }}>{t}</span><span className="sq">{icon}</span></li>)}
+    <>
+      <h2 className="t">Add to home screen</h2>
+      <ol>
+        {steps.map(([t, icon], i) => <li key={t} className="r"><span className="dot">{i + 1}</span><span className="grow">{t}</span>{icon}</li>)}
       </ol>
       <Btn kind="second" onClick={closeSheet}>Done</Btn>
-    </div>
+    </>
   );
 }

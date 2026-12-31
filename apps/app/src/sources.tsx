@@ -13,7 +13,7 @@ const one = (xs: Array<string | null | undefined>): string | null => {
   return set.length === 1 ? set[0]! : set.length > 1 ? 'mixed' : null;
 };
 
-/** "Places: Geoapify · Trip times: OneMap", under a list of places. */
+/** "Places: Geoapify. Trip times: OneMap.", under a list of places. */
 export function Credits({ places, times = true }: { places: Array<{ source?: string | null; routedBy?: string | null }>; times?: boolean }) {
   if (!places.length) return null;
   const found = one(places.map((p) => p.source));
@@ -29,8 +29,8 @@ export function Credits({ places, times = true }: { places: Array<{ source?: str
   const osm = (found && OSM_DATA.has(found)) || (times && routed && OSM_DATA.has(routed));
   const onemap = times && routed === 'onemap';
   return (
-    <p className="small credit">
-      {parts.join(' · ')}
+    <p className="credit">
+      {parts.join('. ')}.
       {osm && <><br />© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors</>}
       {onemap && <><br />OneMap © Singapore Land Authority</>}
     </p>
@@ -41,10 +41,10 @@ export function Credits({ places, times = true }: { places: Array<{ source?: str
 export function LookupCredit({ source }: { source?: string | null }) {
   if (!source || !LOOKUP[source]) return null;
   return (
-    <p className="small credit">
-      Results from {LOOKUP[source]}
-      {OSM_DATA.has(source) && <> · © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors</>}
-      {source === 'onemap' && <> · © Singapore Land Authority</>}
+    <p className="credit">
+      Results from {LOOKUP[source]}.
+      {OSM_DATA.has(source) && <> © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors</>}
+      {source === 'onemap' && <> © Singapore Land Authority</>}
     </p>
   );
 }

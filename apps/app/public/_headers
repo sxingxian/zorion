@@ -9,6 +9,8 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
 /sw.js
   Cache-Control: no-cache
+/city/v1/*
+  Cache-Control: public, max-age=31536000, immutable
 
 # The page that links this app to Superior Niko, which shows it in a frame: only that address may, and this page can do
 # less than the app. The two Cross-Origin headers let an isolated page show it too.
