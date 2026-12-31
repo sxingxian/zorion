@@ -320,6 +320,7 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
   }
   let dirty = true, raf = 0, last = 0, drawn = 0, settled = '', slow = 0, ready = false;
   let ambient = animate; // traffic, routes and the pig keep moving; dropped on a device that can't keep up
+  let cost = 0; // milliseconds the last picture took; below zero while that's still being timed
   let restAt = 0; // and rested when nobody has touched the screen for a while, to spare the battery
   const wake = () => { restAt = performance.now() + REST_AFTER; kick(); };
   function draw() {
@@ -360,7 +361,10 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
     if (where !== settled && have.size && size.w > 1 && !(move?.climb && move.t < 0.75)) { settled = where; draw(); choose(); }
     if (!ready && have.size && size.w > 1 && !queue.length && (built >= 6 || (!loading && !move))) { ready = true; opts.onReady(); }
     // Moving the map draws every frame; traffic alone is fine at 30 a second and is kinder to batteries.
-    if (dirty || (lively && now - drawn > 32)) {
+    if (cost < 0) cost = now + cost; // how long the last picture held everything up
+    // On a device that takes long over each one, leave the page time in between: its buttons and words come first.
+    const wait = cost > 250 && !touched && now - drawn < Math.min(2500, cost * 2);
+    if (!wait && (dirty || (lively && now - drawn > 32))) {
       const since = drawn ? Math.min(0.1, (now - drawn) / 1000) : 0;
       if (lively) world.time.value += since;
       dirty = ring.step(since);
@@ -369,8 +373,10 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
       if (!queue.length && drawn) slow = now - drawn > 250 ? slow + 5 : now - drawn > 55 ? slow + 1 : Math.max(0, slow - 0.5);
       if (slow > 14) { slow = 0; if (density > 1) { density = Math.max(1, density - 0.5); renderer.setPixelRatio(density); resize(); } else { ambient = false; weak = true; } }
       drawn = now;
-    } else if (!lively) drawn = 0;
-    if (lively || dirty || move || queue.length || loading || (data && now < restAt)) kick();
+      cost = -now;
+    } else if (!lively && !wait) drawn = 0;
+    // One more turn after a picture, to time it: a quiet spell must not look like a slow device.
+    if (lively || dirty || cost < 0 || move || queue.length || loading || (data && now < restAt)) kick();
   }
   const kick = () => { if (!raf && !dead && !document.hidden && !shot.covered) { if (!drawn) last = performance.now(); raf = requestAnimationFrame(tick); } };
 

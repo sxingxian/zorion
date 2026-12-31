@@ -21,7 +21,7 @@ test("the city stands behind every screen, from the app's own address, and becom
   await expect(page.locator('canvas[data-mark=same]')).toBeVisible(); // one city the whole way, never started again
   // Following the device from light to dark starts the city again, once.
   await page.emulateMedia({ colorScheme: 'dark' });
-  await expect(page.locator('.app')).toHaveAttribute('data-mode', 'dark');
+  await expect(page.locator('.app')).toHaveAttribute('data-mode', 'dark', { timeout: 20_000 }); // the city is still loading, in software
   await expect(page.locator('canvas.city-canvas')).toHaveCount(1, { timeout: 20_000 });
   expect(errors).toEqual([]);
   expect(outside).toEqual([]);
