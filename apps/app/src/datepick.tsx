@@ -58,7 +58,7 @@ export function WhenPicker({ many, initial, people, onBack, onDone }: { many?: b
   const [pane, setPane] = useState<'date' | 'time'>('date');
   const [at, setAt] = useState(0); // which of several dates the time is for
   const [period, setPeriod] = useState<Period>(periodOf(picks[0]?.t ?? FIRST_TIME));
-  const wide = matchMedia('(min-width: 900px)').matches;
+  const wide = matchMedia('(min-width: 1200px)').matches;
   useScene({ view: 'new', people, lit: 1 });
 
   const cur = picks[at] ?? picks[0];
@@ -116,10 +116,30 @@ export function WhenPicker({ many, initial, people, onBack, onDone }: { many?: b
     </div>
   );
 
+  const chosen = (
+    <div>
+      {picks.map((p, i) => (
+        <div key={num(p)} className="r">
+          <span className="grow">{fmtDay(p)}</span>
+          <button type="button" className="pill" aria-label={`Change the time for ${fmtDay(p)}, now ${fmtTime(p.t)}`} onClick={() => { setAt(i); setPeriod(periodOf(p.t)); setPane('time'); }}>{fmtTime(p.t)}</button>
+          <button type="button" className="round bare" aria-label={`Remove ${fmtDay(p)}`} onClick={() => { setAt(0); setPicks(picks.filter((x) => x !== p)); }}><Cross /></button>
+        </div>
+      ))}
+    </div>
+  );
+  const foot = (
+    <Actions>
+      {many && pane === 'time'
+        ? <Btn onClick={() => setPane('date')}>Done</Btn>
+        : many
+          ? <Btn disabled={picks.length < 2} onClick={() => onDone(picks.map((p) => toLocal(p, p.t)))}>{picks.length < 2 ? 'Pick at least 2' : `Use ${picks.length} dates`}</Btn>
+          : <Btn disabled={past} onClick={() => onDone([toLocal(cur!, cur!.t)])}>Set</Btn>}
+    </Actions>
+  );
   return (
     <>
       <Header onBack={() => (pane === 'time' && !(wide && !many) ? setPane('date') : onBack())} />
-      <Deck name={many ? `when_${pane}` : 'when'}>
+      <Deck name={many ? `when_${pane}` : 'when'} side={wide && (many ? pane === 'date' && picks.length > 0 && chosen : times)} end={foot}>
         {many
           ? <Title sub={pane === 'time' ? 'Time for this date.' : 'Guests tick the ones they can make.'} side={pane === 'date' && `${picks.length} of ${MAX}`}>{pane === 'time' && cur ? fmtDay(cur) : 'Dates to vote on'}</Title>
           : (
@@ -129,26 +149,9 @@ export function WhenPicker({ many, initial, people, onBack, onDone }: { many?: b
             </div>
           )}
         {showDate && calendar}
-        {many && pane === 'date' && picks.length > 0 && (
-          <div>
-            {picks.map((p, i) => (
-              <div key={num(p)} className="r">
-                <span className="grow">{fmtDay(p)}</span>
-                <button type="button" className="pill" aria-label={`Change the time for ${fmtDay(p)}, now ${fmtTime(p.t)}`} onClick={() => { setAt(i); setPeriod(periodOf(p.t)); setPane('time'); }}>{fmtTime(p.t)}</button>
-                <button type="button" className="round bare" aria-label={`Remove ${fmtDay(p)}`} onClick={() => { setAt(0); setPicks(picks.filter((x) => x !== p)); }}><Cross /></button>
-              </div>
-            ))}
-          </div>
-        )}
-        {showTime && times}
+        {!wide && many && pane === 'date' && picks.length > 0 && chosen}
+        {showTime && !(wide && !many) && times}
         {!many && past && <p className="err" role="alert">Pick a time later than now.</p>}
-        <Actions>
-          {many && pane === 'time'
-            ? <Btn onClick={() => setPane('date')}>Done</Btn>
-            : many
-              ? <Btn disabled={picks.length < 2} onClick={() => onDone(picks.map((p) => toLocal(p, p.t)))}>{picks.length < 2 ? 'Pick at least 2' : `Use ${picks.length} dates`}</Btn>
-              : <Btn disabled={past} onClick={() => onDone([toLocal(cur!, cur!.t)])}>Set</Btn>}
-        </Actions>
       </Deck>
     </>
   );
