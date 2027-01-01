@@ -71,4 +71,20 @@ describe('the crew map keeps starts private', () => {
     expect(view.avatar).toBe('crown');
     expect(view.icon).toBe('pizza');
   });
+
+  it('a meetup that has ended still shows where it was, though every start is gone', async () => {
+    const db = await testDb();
+    const deps = { db, env: {} as Env, fetch: (async () => new Response('no', { status: 500 })) as unknown as typeof fetch, now: () => new Date(), outbox: [] } as unknown as Deps;
+    const gone = [person('00000000-0000-0000-0000-00000000000a', 'A', null, null), person('00000000-0000-0000-0000-00000000000b', 'B', null, null)];
+    const places = [{ id: 'p1', name: 'Snout', lat: 1.32, lng: 103.84 }, { id: 'p2', name: 'Trotter', lat: 1.354, lng: 103.831 }];
+    const met = Object.assign(loaded(gone, { status: 'ended', chosen_place: 'p2' }), { places });
+    const view = await mapView(deps, met, met.people[0]!, places);
+    expect(view.dest).toEqual({ kind: 'place', lat: 1.354, lng: 103.831 });
+    expect(view.singapore).toBe(true); // so it's drawn on Zorion's own map
+    // Ended before a place was chosen: still in Singapore, with nowhere to point to.
+    const never = Object.assign(loaded(gone, { status: 'ended' }), { places });
+    expect(await mapView(deps, never, never.people[0]!, places)).toMatchObject({ dest: null, singapore: true });
+    const abroad = [{ id: 'p3', name: 'Lot 10', lat: 3.1466, lng: 101.7113 }];
+    expect((await mapView(deps, Object.assign(loaded(gone, { status: 'ended', chosen_place: 'p3' }), { places: abroad }), null, abroad)).singapore).toBe(false);
+  });
 });
