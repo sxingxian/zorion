@@ -1,7 +1,7 @@
 # Superior Niko (app.midnightpoetry.studio) opens the app inside itself, as a browser would: no other page may frame it.
 # X-Frame-Options can't name an address; browsers that know frame-ancestors go by that, and older ones show nothing.
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://www.onemap.gov.sg https://tiles.openfreemap.org https://tiles.versatiles.org https://*.maptoolkit.org; font-src 'self'; connect-src 'self' https://www.onemap.gov.sg https://tiles.openfreemap.org https://tiles.versatiles.org https://*.maptoolkit.org; worker-src 'self'; frame-src https://zorion.midnightpoetry.studio; frame-ancestors https://app.midnightpoetry.studio; base-uri 'self'; form-action 'self'; object-src 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' https://tiles.openfreemap.org; worker-src 'self'; frame-src https://zorion.midnightpoetry.studio; frame-ancestors https://app.midnightpoetry.studio; base-uri 'self'; form-action 'self'; object-src 'none'
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: strict-origin-when-cross-origin

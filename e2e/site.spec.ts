@@ -109,7 +109,7 @@ test('admin: password, then authenticator; a setting change lands in the audit l
   await expect(page.getByRole('heading', { name: 'Free services' })).toBeVisible();
   await expect(page.getByLabel('OneMap email')).toBeVisible();
   await page.getByLabel('Trip times come from').selectOption('estimate'); // leave the demo as it was
-  await expect(page.getByRole('heading', { name: 'Map tiles' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'The map' })).toBeVisible();
   await page.getByRole('link', { name: 'Activity', exact: true }).click();
   await expect(page.getByText('Changed trip times to Google routes').first()).toBeVisible(); // the log reads in plain words
   await expect(page.getByText(/^1–\d+ of \d+$/)).toBeVisible(); // paged

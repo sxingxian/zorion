@@ -2,7 +2,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_MAP_SETTINGS, TILE_SOURCES, tidyMapSettings } from '@zorion/core';
 import { TILE, type XZ, decodeTile, tileCentre, tilesUnder, toXZ } from './tile';
 
 const dir = fileURLToPath(new URL('../../../apps/app/public/city/v1/', import.meta.url));
@@ -57,14 +56,4 @@ describe("Zorion's Singapore map", () => {
     expect(tilesUnder(grid, [50, 50], have, 9)).toEqual(['0_0', '1_0', '-1_-1', '2_2']);
     expect(tilesUnder(grid, [50, 50], have, 2)).toEqual(['0_0', '1_0']);
   });
-});
-
-describe('the map setting', () => {
-  it('is our own city unless an admin picks another', () => {
-    expect(DEFAULT_MAP_SETTINGS.sg).toBe('zorion');
-    expect(tidyMapSettings({}).sg).toBe('zorion');
-    expect(tidyMapSettings({ sg: 'onemap' }).sg).toBe('onemap');
-    expect(tidyMapSettings({ world: 'zorion', backup: ['zorion', 'versatiles'] })).toMatchObject({ world: 'openfreemap', backup: ['versatiles'] });
-  });
-  it('needs no outside address', () => { expect(TILE_SOURCES.zorion.origins).toEqual([]); });
 });

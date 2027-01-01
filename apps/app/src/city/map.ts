@@ -1,23 +1,24 @@
-// The stage behind every screen: Zorion's own 3D Singapore, one camera and one ring of light. Between meetups it
-// looks over Kampong Glam; for a meetup in Singapore it flies to the crew's own streets and becomes the map. The city
-// comes from this app's own address (/city/v1), so no map service sees who is looking or where.
+// The stage behind every screen: Zorion's own 3D city, one camera and one ring of light. Between meetups it looks over
+// Kampong Glam; for a meetup it flies to the crew's own streets and becomes the map. Singapore comes from this app's own
+// address (/city/v1), so no map service sees who is looking or where; other countries come from open map data (ground.ts).
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import type { MapSettings } from '@zorion/core';
 import { type MapData, type Mark, framed, marks, reducedMotion } from '../mapmarks';
 import { createRing } from '@zorion/city/ring';
-import { type TileModel, createWorld } from '@zorion/city/scene';
-import { HALF, type XZ, loadTile, tileCentre, tilesUnder, toXZ } from '@zorion/city/tile';
+import { type Ground, groundFor, singapore } from '@zorion/city/ground';
+import { type TileModel, createWorld, farPicture } from '@zorion/city/scene';
+import { HALF, type XZ, tileCentre, tilesUnder } from '@zorion/city/tile';
 
 const FILES = '/city/v1';
-const PITCH = (55 * Math.PI) / 180; // from straight down, as in map3d.ts
+const PITCH = (55 * Math.PI) / 180; // from straight down
 const TURN = (18 * Math.PI) / 180;
 const DETAIL_TO = 2400; // further out than this (24 km), the island picture stands in for buildings
 const MOST_TILES = 64;
 const REST_AFTER = 45_000;
 
 // Where the ring stands when no meetup's own streets are on show: Kampong Glam, with the bay behind it.
-const HOME = toXZ(103.858584, 1.300923);
+const HOME = singapore.toXZ(103.858584, 1.300923);
 export type View = 'hero' | 'new' | 'vote';
 const PIG = 21; // how tall Zorion and his ring stand, as the camera sees them
 const VIEWS: Record<View, { turn: number; up: number; far: number; y: number }> = {
@@ -25,9 +26,6 @@ const VIEWS: Record<View, { turn: number; up: number; far: number; y: number }> 
   new: { turn: Math.PI + 0.5, up: 0.34, far: 120, y: 8 },
   vote: { turn: Math.PI + 0.35, up: 0.42, far: 84, y: 8 },
 };
-
-let list: Promise<ReadonlySet<string>> | undefined;
-const tileList = () => (list ??= fetch(`${FILES}/index.json`).then((r) => (r.ok ? (r.json() as Promise<{ tiles: string[] }>) : Promise.reject(new Error(`map list: ${r.status}`)))).then((j) => new Set(j.tiles)).catch((e: unknown) => { list = undefined; throw e; }));
 
 export { canDraw } from '@zorion/city/tile';
 
@@ -43,8 +41,6 @@ export interface Shot {
   /** Places with a column of light. */
   picks: readonly string[];
   room: Room;
-  /** Another map is in front, so nothing needs drawing. */
-  covered?: boolean;
 }
 
 export function createCity(container: HTMLElement, first: Shot, settings: MapSettings, opts: { dark: boolean; gold: boolean; onReady: () => void; onMoved: (moved: boolean) => void; onFail: () => void }) {
@@ -58,6 +54,8 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
   const accent = getComputedStyle(container).getPropertyValue('--accent').trim() || '#ffa6fc';
   const stop = new AbortController();
   const fail = () => { if (!dead) opts.onFail(); };
+  let ground: Ground = singapore;
+  const toXZ = (lng: number, lat: number) => ground.toXZ(lng, lat);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
   let density = Math.min(window.devicePixelRatio || 1, 2);
@@ -212,7 +210,7 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
   let shown: Mark[] = [];
   function markers() {
     shown.forEach((m) => m.el.remove());
-    shown = data ? marks(data, true) : [];
+    shown = data ? marks(data) : [];
     pins.append(...shown.map((m) => m.el));
     dirty = true;
   }
@@ -233,7 +231,7 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
   }
 
   // ---------- the city, a square kilometre at a time ----------
-  let have: ReadonlySet<string> = new Set();
+  let opened = false; // the ground's list of tiles has come
   const tiles = new Map<string, { model?: TileModel; rise: number }>();
   let loading = 0, misses = 0, built = 0;
   const queue: Array<() => void> = []; // tiles are built one per frame so the map never stalls
@@ -258,7 +256,7 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
     camera.updateMatrixWorld();
     // Nearest to the front of the view first: that's where missing detail shows.
     const f = d * 0.2 * Math.sin(view.phi), at: XZ = [controls.target.x + Math.sin(view.theta) * f, controls.target.z + Math.cos(view.theta) * f];
-    wanted = d > DETAIL_TO ? [] : tilesUnder(onGround(), at, have, MOST_TILES);
+    wanted = d > DETAIL_TO ? [] : tilesUnder(onGround(), at, ground, MOST_TILES);
     const keep = new Set(wanted);
     for (const name of tiles.keys()) if (!keep.has(name)) drop(name);
     for (const name of wanted) { // full detail up close; no trees where they'd be specks
@@ -274,7 +272,8 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
       const slot: { model?: TileModel; rise: number } = { rise: still ? 1 : 0 };
       tiles.set(name, slot);
       loading++;
-      loadTile(`${FILES}/${name}.zct`, stop.signal).then((t) => {
+      const mine = ground;
+      mine.load(name, stop.signal).then((t) => {
         queue.push(() => {
           if (dead || tiles.get(name) !== slot) return;
           const [x, z] = tileCentre(name);
@@ -291,7 +290,8 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
       }).catch(() => {
         if (dead) return;
         // Left in place, so it isn't asked for again until the view moves away and back.
-        if (++misses >= 6 && built === 0) fail();
+        // In Singapore that means the city can't be shown at all. Abroad the ground stays plain, and the crew's map still works.
+        if (mine === ground && ++misses >= 6 && built === 0 && ground.sg) fail();
       }).finally(() => { loading--; if (!dead) pump(); kick(); });
     }
   }
@@ -327,7 +327,7 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
   }
   function tick(now: number) {
     raf = 0;
-    if (dead || document.hidden || shot.covered) return;
+    if (dead || document.hidden) return;
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
     const lively = ambient && now < restAt;
@@ -346,8 +346,8 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
     }
     const where = `${Math.round(controls.target.x / 12)},${Math.round(controls.target.z / 12)},${Math.round(Math.log(view.radius || 1) * 8)},${Math.round(view.theta * 5)},${Math.round(focus.y * 6)},${size.w}x${size.h}`;
     // Streets passed over on a long flight aren't worth fetching.
-    if (where !== settled && have.size && size.w > 1 && !(move?.climb && move.t < 0.75)) { settled = where; draw(); choose(); }
-    if (!ready && have.size && size.w > 1 && !queue.length && (built >= 6 || (!loading && !move))) { ready = true; opts.onReady(); }
+    if (where !== settled && opened && size.w > 1 && !(move?.climb && move.t < 0.75)) { settled = where; draw(); choose(); }
+    if (!ready && opened && size.w > 1 && !queue.length && (built >= 6 || (!loading && !move))) { ready = true; opts.onReady(); }
     // Moving the map draws every frame; traffic alone is fine at 30 a second and is kinder to batteries.
     if (cost < 0) cost = now + cost; // how long the last picture held everything up
     // On a device that takes long over each one, leave the page time in between: its buttons and words come first.
@@ -366,7 +366,7 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
     // One more turn after a picture, to time it: a quiet spell must not look like a slow device.
     if (lively || dirty || cost < 0 || move || queue.length || loading || (data && now < restAt)) kick();
   }
-  const kick = () => { if (!raf && !dead && !document.hidden && !shot.covered) { if (!drawn) last = performance.now(); raf = requestAnimationFrame(tick); } };
+  const kick = () => { if (!raf && !dead && !document.hidden) { if (!drawn) last = performance.now(); raf = requestAnimationFrame(tick); } };
 
   function apply(smooth: boolean) {
     controls.enabled = !!data;
@@ -383,30 +383,44 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
   document.addEventListener('visibilitychange', wake, { signal: stop.signal });
   for (const e of ['pointerdown', 'keydown', 'wheel', 'scroll'] as const) window.addEventListener(e, wake, { passive: true, signal: stop.signal });
 
+  if (data) ground = groundFor(data);
   resize();
   markers();
   overlays();
   picked();
   apply(false);
-  tileList().then((names) => { have = names; settled = ''; kick(); }).catch(fail);
-  new THREE.TextureLoader().load(`${FILES}/${dark ? 'night' : 'day'}.webp`, (t) => {
-    if (dead) { t.dispose(); return; }
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 8;
-    world.setIsland(t);
-    dirty = true;
-    kick();
-  });
+  /** Lays the ground: the list of tiles, and the picture of everything around for far away. */
+  function lay() {
+    const mine = ground, current = () => !dead && mine === ground;
+    for (const name of [...tiles.keys()]) drop(name);
+    queue.length = 0;
+    wanted = [];
+    opened = false;
+    settled = '';
+    misses = built = 0;
+    world.setHome(mine.sg);
+    const around = (t: THREE.Texture) => { if (!current()) { t.dispose(); return; } world.setIsland(t); dirty = true; kick(); };
+    if (mine.sg) {
+      new THREE.TextureLoader().load(`${FILES}/${dark ? 'night' : 'day'}.webp`, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; around(t); });
+    } else {
+      around(farPicture(null, dark));
+      mine.overview(stop.signal).then((o) => { if (current()) around(farPicture(o, dark)); }).catch(() => {}); // plain ground stays
+    }
+    mine.open().then(() => { if (current()) { opened = true; kick(); } }).catch(() => { if (current()) { if (mine.sg) fail(); else if (!ready) { ready = true; opts.onReady(); } } });
+  }
+  lay();
 
   return {
     show(next: Shot) {
       const before = shot, was = data;
       shot = next;
       data = next.map;
+      const at = data ? groundFor(data) : singapore, moved = at !== ground;
+      if (moved) { ground = at; lay(); }
       if (data !== was) { markers(); overlays(); }
       if (data !== was || before.picks.join() !== next.picks.join()) picked();
       const [a, b] = [before.room, next.room], shifted = Math.abs(a.x - b.x) + Math.abs(a.y - b.y) + Math.abs(a.w - b.w) + Math.abs(a.h - b.h) > 8;
-      if (data !== was || (!data && before.view !== next.view) || (shifted && !touched)) { apply(true); return; }
+      if (data !== was || (!data && before.view !== next.view) || (shifted && !touched)) { apply(!moved); return; } // another country is a cut, not a flight
       ring.set(next.people, next.lit);
       dirty = true;
       wake();

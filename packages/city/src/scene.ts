@@ -1,6 +1,7 @@
 // What Zorion's Singapore looks like: sky, sea, ground, streets with traffic, buildings and trees, by day or by night.
 // Everything is drawn from the map files; no pictures or models are loaded besides the overview of the whole island.
 import * as THREE from 'three';
+import type { Overview } from './ground';
 import { type Building, type CityTile, HALF, TILE, type XZ, toXZ } from './tile';
 
 const LOOK = {
@@ -170,6 +171,9 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
     if (close) g.closePath();
   }
   const mask = canvas(PX).getContext('2d', { willReadFrequently: true })!; // reused for every tile
+  let bare: CanvasRenderingContext2D | undefined; // the same, for ground with nothing planted on it
+  /** Fills each shape on its own, so two that overlap don't cancel out. */
+  const fill = (g: CanvasRenderingContext2D, shapes: XZ[][][]) => { for (const rings of shapes) { g.beginPath(); for (const p of rings) { p.forEach((q, i) => (i ? g.lineTo(at(q[0]), at(q[1])) : g.moveTo(at(q[0]), at(q[1])))); g.closePath(); } g.fill('evenodd'); } };
 
   function ground(t: CityTile, seed: number) {
     const c = canvas(PX), g = c.getContext('2d')!, r = random(seed), u = PX / TILE;
@@ -183,11 +187,20 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
       g.fill();
     }
     g.lineJoin = g.lineCap = 'round';
-    for (const [grow, alpha] of [[16, 0.35], [8, 0.45]] as const) { // lawns nearer streets
+    if (t.more) { // abroad the map says what's planted, and the rest is open ground: it may be a city square or a desert
+      bare ??= canvas(PX).getContext('2d')!;
+      bare.globalCompositeOperation = 'source-over';
+      bare.fillStyle = dark ? '#333138' : '#a5a08f';
+      bare.fillRect(0, 0, PX, PX);
+      for (let i = 0; i < 1500; i++) { const k = r(); bare.fillStyle = dark ? `rgba(${50 + k * 20},${50 + k * 16},${54 + k * 14},.3)` : `rgba(${140 + k * 50},${138 + k * 44},${112 + k * 46},.3)`; bare.fillRect(r() * PX, r() * PX, 1 + r() * 7, 1 + r() * 7); }
+      bare.globalCompositeOperation = 'destination-out';
+      fill(bare, t.more.green);
+      g.drawImage(bare.canvas, 0, 0);
+    } else for (const [grow, alpha] of [[16, 0.35], [8, 0.45]] as const) { // lawns nearer streets
       g.strokeStyle = dark ? `rgba(46,60,46,${alpha})` : `rgba(116,146,82,${alpha})`;
       for (const x of t.roads) { g.lineWidth = (x.w + grow) * u; trace(g, x.p, false); g.stroke(); }
     }
-    for (let i = 0; i < 2600; i++) {
+    for (let i = 0; i < (t.more ? 0 : 2600); i++) {
       g.fillStyle = dark ? `rgba(${34 + r() * 22},${50 + r() * 24},36,.35)` : `rgba(${70 + r() * 60},${110 + r() * 50},${50 + r() * 25},.28)`;
       g.fillRect(r() * PX, r() * PX, 1 + r() * 6, 1 + r() * 6);
     }
@@ -195,6 +208,11 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
     for (const x of t.roads) { g.lineWidth = (x.w + 1.5) * u; trace(g, x.p, false); g.stroke(); }
     g.lineWidth = 2.1 * u;
     for (const b of t.buildings) { trace(g, b.p, true); g.fill(); g.stroke(); }
+    for (const [w, color] of [[0.9, dark ? '#2c2a30' : '#8b8478'], [0.16, dark ? '#6a6874' : '#57534e']] as const) { // railways, on their ballast
+      g.strokeStyle = color;
+      g.lineWidth = Math.max(1, w * u);
+      for (const p of t.more?.rails ?? []) { trace(g, p, false); g.stroke(); }
+    }
     if (dark) { // street light
       g.globalCompositeOperation = 'lighter';
       for (const [k, a] of [[7, 0.05], [4, 0.1], [2, 0.2]] as const) {
@@ -206,11 +224,14 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
           g.stroke();
         }
       }
+      g.globalCompositeOperation = 'source-over';
     }
+    const wet = !!t.more?.water.length;
+    if (wet) { g.globalCompositeOperation = 'destination-out'; fill(g, t.more!.water); } // the sea lies underneath
     const map = new THREE.CanvasTexture(c);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
-    const mat = new THREE.MeshStandardMaterial({ map, roughness: 1, ...(dark ? { emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.42 } : {}) });
+    const mat = new THREE.MeshStandardMaterial({ map, roughness: 1, ...(wet ? { alphaTest: 0.5 } : {}), ...(dark ? { emissiveMap: map, emissive: 0xffffff, emissiveIntensity: 0.42 } : {}) });
     const shapes = t.land.map(([outer, ...holes]) => {
       const s = new THREE.Shape(outer!.map(([x, z]) => new THREE.Vector2(x, -z)));
       s.holes = holes.map((h) => new THREE.Path(h.map(([x, z]) => new THREE.Vector2(x, -z))));
@@ -314,7 +335,20 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
     g.lineJoin = g.lineCap = 'round';
     g.fillStyle = '#fff';
     for (const [outer, ...holes] of t.land) { trace(g, outer!, true); g.fill(); g.fillStyle = '#000'; for (const h of holes) { trace(g, h, true); g.fill(); } g.fillStyle = '#fff'; }
+    let lush: Uint8ClampedArray | undefined;
+    if (t.more) { // trees stand where the map has something planted, and along streets
+      const all = g.getImageData(0, 0, PX, PX);
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, PX, PX);
+      g.fillStyle = '#fff';
+      fill(g, t.more.green);
+      lush = g.getImageData(0, 0, PX, PX).data;
+      g.putImageData(all, 0, 0);
+      g.fillStyle = '#000';
+      fill(g, t.more.water);
+    }
     g.strokeStyle = g.fillStyle = '#000';
+    for (const p of t.more?.rails ?? []) { g.lineWidth = (1.3 / TILE) * PX; trace(g, p, false); g.stroke(); }
     for (const x of t.roads) { g.lineWidth = ((x.w + 0.45) / TILE) * PX; trace(g, x.p, false); g.stroke(); }
     g.lineWidth = (0.7 / TILE) * PX;
     for (const b of t.buildings) { trace(g, b.p, true); g.fill(); g.stroke(); }
@@ -335,7 +369,9 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
     }
     const STEP = 2.6;
     for (let x = -TILE / 2; x < TILE / 2; x += STEP) for (let z = -TILE / 2; z < TILE / 2; z += STEP) {
-      const [a, b] = [x + r() * STEP, z + r() * STEP], wild = clear(a, b, 5);
+      const [a, b] = [x + r() * STEP, z + r() * STEP];
+      if (lush && !lush[(Math.min(PX - 1, Math.max(0, Math.floor(at(b)))) * PX + Math.min(PX - 1, Math.max(0, Math.floor(at(a))))) * 4]) continue;
+      const wild = clear(a, b, 5);
       if (r() < (wild ? 0.75 : 0.35) && clear(a, b, 0.9)) spots.push([a, b, wild ? 0.5 + r() * 0.4 : 0.34 + r() * 0.24]);
     }
     if (spots.length > 1400) { spots.sort((a, b) => zh(a) - zh(b)); spots.length = 1400; }
@@ -391,7 +427,15 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
     time,
     exposure: look.exposure,
     /** The picture of the whole island, once it has loaded. */
-    setIsland(map: THREE.Texture) { farMat.map = map; if (dark) farMat.emissiveMap = map; farMat.needsUpdate = true; island.visible = true; },
+    setIsland(map: THREE.Texture | null) {
+      if (farMat.map !== map) farMat.map?.dispose();
+      farMat.map = map;
+      if (dark) farMat.emissiveMap = map;
+      farMat.needsUpdate = true;
+      island.visible = !!map;
+    },
+    /** Whether this is Singapore, which has landmarks of its own. */
+    setHome(home: boolean) { landmarks.userData.away = !home; landmarks.visible = home; },
     /** A tile, centred on (0, 0), ready to be placed. Trees come separately because they're only drawn nearby.
         `twin` is the same tile in the other light: its shapes are shared, so a page with both holds them once. */
     build(t: CityTile, seed: number, twin?: TileModel): TileModel {
@@ -415,7 +459,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
       fog.far = distance * 1.34 + 560;
       sky.position.copy(camera.position);
       sky.scale.setScalar(camera.far * 0.9);
-      landmarks.visible = distance < 1600;
+      landmarks.visible = distance < 1600 && !landmarks.userData.away;
       const reach = Math.min(260, Math.max(70, distance * 0.75));
       const cam = sun.shadow.camera;
       if (Math.abs(cam.right - reach) > reach * 0.2 || sun.target.position.distanceTo(target) > reach * 0.25) {
@@ -442,3 +486,26 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
   };
 }
 export type World = ReturnType<typeof createWorld>;
+
+/** What lies around a city abroad, seen from far away: the counterpart of Singapore's island picture. Until the data has come, plain ground. */
+export function farPicture(o: Overview | null, dark: boolean): THREE.Texture {
+  const c = document.createElement('canvas'), k = 0.32;
+  [c.width, c.height] = [HALF.x * 2 * k, HALF.z * 2 * k];
+  const g = c.getContext('2d')!, path = (p: XZ[]) => p.forEach(([x, z], i) => (i ? g.lineTo((x + HALF.x) * k, (z + HALF.z) * k) : g.moveTo((x + HALF.x) * k, (z + HALF.z) * k)));
+  const fill = (shapes: XZ[][][]) => { for (const rings of shapes) { g.beginPath(); for (const p of rings) { path(p); g.closePath(); } g.fill('evenodd'); } };
+  g.fillStyle = dark ? '#302e34' : '#a8a392';
+  g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = dark ? '#1e2b21' : '#5e7c45';
+  fill(o?.green ?? []);
+  g.lineCap = g.lineJoin = 'round';
+  for (const [grow, color] of (dark ? [[5, 'rgba(255,178,106,.12)'], [1, 'rgba(255,190,130,.75)']] : [[1, '#e8e2d4']]) as Array<[number, string]>) {
+    g.strokeStyle = color;
+    for (const { w, p } of o?.roads ?? []) { g.lineWidth = (w > 1.1 ? 1.5 : 0.8) * grow; g.beginPath(); path(p); g.stroke(); }
+  }
+  g.globalCompositeOperation = 'destination-out';
+  fill(o?.water ?? []);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}

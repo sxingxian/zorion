@@ -6,10 +6,13 @@
   "exports": {
     "./tile": "./src/tile.ts",
     "./scene": "./src/scene.ts",
-    "./ring": "./src/ring.ts"
+    "./ring": "./src/ring.ts",
+    "./ground": "./src/ground.ts"
   },
   "dependencies": {
+    "@mapbox/vector-tile": "^3.0.0",
     "@zorion/core": "*",
+    "pbf": "^5.1.2",
     "three": "^0.187.0"
   },
   "devDependencies": {
