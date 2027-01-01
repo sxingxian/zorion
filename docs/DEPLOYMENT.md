@@ -189,14 +189,13 @@ Every routed service receives starting points and places, never names; the priva
 
 ## The crew map (3D, free)
 
-Meetup screens show a 3D map of everyone's route to the middle, then to the place once it's set. It's drawn with MapLibre GL (loaded only when a map is on screen) from free tiles that each person's browser loads straight from the service. Nothing to set up; to change the tiles, go to **Admin portal → Maps → Map tiles**:
+Meetup screens show everyone's route to the middle, then to the place once it's set, on Zorion's own map: a 3D city by day or night, or the same streets drawn flat on devices that can't show 3D. Nothing to set up.
 
-- **In Singapore**: Zorion (its own 3D city by day or night, served with the app; the one it starts with; OneMap stands in on devices that can't draw it), OneMap (the Singapore Land Authority basemap, with 3D buildings from OpenFreeMap) or OpenFreeMap.
-- **Everywhere else**: OpenFreeMap, VersaTiles or Maptoolkit (Maptoolkit's free plan is meant for small businesses; check it fits).
-- **If tiles fail to load**: the backups, in order. The map switches by itself.
-- **Look**: start in 3D or flat, 3D buildings, animated routes. Reduced motion on the device always stops the animation, and devices without WebGL get a flat drawing.
+- **In Singapore** the map files come with the app (`apps/app/public/city/v1`).
+- **Everywhere else** each person's browser loads open map data straight from OpenFreeMap (free, no key) and draws it in the same style. If OpenFreeMap can't be reached, the routes, the ring and the places still show, on plain ground.
+- **Admin portal → Maps → The map**: start in 3D or looking straight down, and whether routes and traffic move. Reduced motion on the device always stops the movement.
 
-Route lines come from the same routing services as trip times (OneMap, openrouteservice, Geoapify, OpenStreetMap routing; never Google), or are straight lines when trip times are set to Zorion's estimate. Each person's route is fetched once and kept until their start or the destination changes. The app's Content-Security-Policy (`apps/app/public/_headers`) allows exactly these tile services; add an origin there before adding a new one to `packages/core/src/maptiles.ts`.
+Route lines come from the same routing services as trip times (OneMap, openrouteservice, Geoapify, OpenStreetMap routing; never Google), or are straight lines when trip times are set to Zorion's estimate. Each person's route is fetched once and kept until their start or the destination changes. The app's Content-Security-Policy (`apps/app/public/_headers`) allows OpenFreeMap and no other map service; change it there if `packages/city/src/ground.ts` ever reads from somewhere else.
 
 ## Install as an app
 

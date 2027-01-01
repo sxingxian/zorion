@@ -127,7 +127,7 @@ publicConfig.get('/', async (c) => {
     getPlans(db),
     db.query("select value from settings where key = 'adsense'"),
     db.query("select key from ad_placements where enabled and kind = 'adsense'"),
-    db.query('select key, value from settings where key = any($1)', [['map_tiles_sg', 'map_tiles_world', 'map_tiles_backup', 'map_start_3d', 'map_buildings', 'map_animate']]),
+    db.query('select key, value from settings where key = any($1)', [['map_start_3d', 'map_animate']]),
   ]);
   const m = Object.fromEntries(maps.map((r) => [String(r.key), r.value]));
   const a = (adsense[0]?.value ?? {}) as { publisherId?: string; slot?: string; consent?: boolean };
@@ -136,7 +136,7 @@ publicConfig.get('/', async (c) => {
     siteOrigin: env.SITE_ORIGIN,
     plans,
     googleAds: google ? { consent: a.consent !== false, placements: placements.map((p) => p.key) } : null,
-    maps: tidyMapSettings({ sg: m.map_tiles_sg, world: m.map_tiles_world, backup: m.map_tiles_backup, start3d: m.map_start_3d, buildings: m.map_buildings, animate: m.map_animate }),
+    maps: tidyMapSettings({ start3d: m.map_start_3d, animate: m.map_animate }),
   });
 });
 

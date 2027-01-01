@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import { deleteCookie, getCookie } from 'hono/cookie';
 import { z } from 'zod';
-import { OWN_ICONS, SG_TILE_CHOICES, type TileSourceKey, WORLD_TILE_CHOICES, cleanName } from '@zorion/core';
+import { OWN_ICONS, cleanName } from '@zorion/core';
 import { type Db, type Row, neonDb, one } from '@zorion/db';
 import { hashPassword, hmac, newTotpSecret, otpauthUri, randomToken, safeEqual, seal, sha256, unseal, verifyPassword, verifyTotp } from '@zorion/server/crypto';
 import { settingsStatus } from '@zorion/server/settings';
@@ -316,10 +316,7 @@ setTimeout(function () { if (ins.getAttribute('data-ad-status') !== 'filled') te
     const input = await body(c, z.object({
       places_provider: z.enum(['osm', 'geoapify', 'google']).optional(), routing_provider: z.enum(['estimate', 'osrm', 'ors', 'geoapify', 'onemap', 'google']).optional(), google_budget: z.enum(['50', '75', '90', '100', 'paid']).optional(), own_categories: z.boolean().optional(), blocked_words: z.array(z.string().trim().min(2).max(24)).max(200).optional(),
       group_size: z.object({ free: z.number().int().min(2).max(100), pro: z.number().int().min(2).max(200) }).optional(),
-      map_tiles_sg: z.enum(SG_TILE_CHOICES as [TileSourceKey, ...TileSourceKey[]]).optional(),
-      map_tiles_world: z.enum(WORLD_TILE_CHOICES as [TileSourceKey, ...TileSourceKey[]]).optional(),
-      map_tiles_backup: z.array(z.enum(WORLD_TILE_CHOICES as [TileSourceKey, ...TileSourceKey[]])).max(3).optional(),
-      map_start_3d: z.boolean().optional(), map_buildings: z.boolean().optional(), map_animate: z.boolean().optional(),
+      map_start_3d: z.boolean().optional(), map_animate: z.boolean().optional(),
     }));
     const { db } = c.get('deps');
     for (const [key, value] of Object.entries(input)) {

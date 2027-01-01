@@ -17,6 +17,9 @@ Tile format (gzip, little endian), one file per square kilometre of Singapore, o
     road:     u8 width dm, u8 n, n points
     land:     u8 rings, then per ring u16 n, n points (first ring is the outline, the rest are holes)
     point:    i16 x, i16 z in steps of 20 cm; the first from the tile's centre, the rest from the point before
+
+flat.json is for the flat map: the whole country drawn simply, for when it's zoomed out, and every street's name.
+    land [polygon [ring [x, z, x, z...]]], roads [[width, [x, z...]]], labels [[name, x, z, angle, length, rank]], in metres
 """
 import gzip, json, math, os, random, shutil, sqlite3, struct, sys
 from collections import defaultdict
@@ -25,7 +28,7 @@ import numpy as np
 import shapely
 from PIL import Image, ImageDraw, ImageFilter
 from shapely.geometry import LineString, Polygon, box, shape
-from shapely.ops import unary_union
+from shapely.ops import linemerge, unary_union
 from shapely.prepared import prep
 from shapely.strtree import STRtree
 
@@ -146,7 +149,7 @@ def load_roads(land):
                 line = line.intersection(land)
             for part in getattr(line, 'geoms', [line]):
                 if part.geom_type == 'LineString' and part.length > 2:
-                    out.append((WIDTH.get(kind, 6), kind, part))
+                    out.append((WIDTH.get(kind, 6), kind, part, name))
     return out
 
 
@@ -237,14 +240,14 @@ def overview(buildings, roads, land, runways, night, scale=0.08):
         for b in buildings:
             t = r.choice([(206, 200, 190), (188, 176, 164), (170, 120, 96), (216, 210, 200)])
             d.polygon(at(b[5]), fill=t)
-        for _, k, line in sorted(roads, key=lambda q: big(q[1])):
+        for _, k, line, _ in sorted(roads, key=lambda q: big(q[1])):
             d.line(at(line.coords), fill=(232, 226, 212) if big(k) else (150, 148, 144), width=3 if big(k) else 1)
     else:
         glow = np.array(im, 'float32')
         for width, blur, power, only in ((6, 5, .7, False), (2, .8, .8, False), (3, .7, 1.3, True)):
             t = Image.new('L', (w, h))
             d = ImageDraw.Draw(t)
-            for _, k, line in roads:
+            for _, k, line, _ in roads:
                 if not only or big(k):
                     d.line(at(line.coords), fill=255 if big(k) else 130, width=width)
             glow += np.array(t.filter(ImageFilter.GaussianBlur(blur)), 'float32')[..., None] / 255 * np.array([255, 178, 106]) * power * .42
@@ -257,6 +260,40 @@ def overview(buildings, roads, land, runways, night, scale=0.08):
             d.polygon([(x * 2, z * 2) for x, z in at(q.coords)], fill=0)
     im.putalpha(mask.resize((w, h), Image.BOX))
     im.resize((3072, 1920), Image.LANCZOS).save(f'{OUT}/{"night" if night else "day"}.webp', quality=68, alpha_quality=70, method=6)
+
+
+RANK = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary']
+
+
+def flat(roads, land):
+    """What the flat map needs beyond the tiles. A name sits at the middle of each stretch, along the street."""
+    ints = lambda pts: [round(v) for q in pts for v in q]
+    out = {'land': [], 'roads': [], 'labels': []}
+    far = land.simplify(18)
+    for g in getattr(far, 'geoms', [far]):
+        if g.area > 8000:
+            out['land'].append([ints(list(q.coords)[:-1]) for q in [g.exterior, *[h for h in g.interiors if Polygon(h).area > 12000]]])
+    named, big = defaultdict(list), defaultdict(list)
+    for w, kind, line, name in roads:
+        if name:
+            named[(name, RANK.index(kind) if kind in RANK else 5)].append(line)
+        if kind in RANK[:4]:
+            big[w].append(line)
+    for w, lines in sorted(big.items()):
+        for line in getattr(linemerge(lines), 'geoms', [linemerge(lines)]):
+            if line.length > 60:
+                out['roads'].append([w, ints(line.simplify(12).coords)])
+    for (name, rank), lines in sorted(named.items()):
+        for line in getattr(linemerge(lines), 'geoms', [linemerge(lines)]):
+            n = max(1, round(line.length / 900))  # a long road says its name again
+            for k in range(n):
+                at, half = line.length * (k + .5) / n, min(line.length / n / 2, 90)
+                (x, z), (ax, az), (bx, bz) = [line.interpolate(at + d).coords[0] for d in (0, -half, half)]
+                span = math.hypot(bx - ax, bz - az)
+                if span > 25:
+                    out['labels'].append([name, round(x), round(z), round(math.atan2(bz - az, bx - ax), 2), round(span), rank])
+    json.dump(out, open(f'{OUT}/flat.json', 'w'), separators=(',', ':'), ensure_ascii=False)
+    print(len(out['labels']), 'names,', len(out['roads']), 'big roads, flat.json', os.path.getsize(f'{OUT}/flat.json') // 1024, 'KB')
 
 
 def main():
@@ -274,6 +311,7 @@ def main():
     names = write_tiles(buildings, roads, land, runways, home)
     for night in (False, True):
         overview(buildings, roads, land, runways, night)
+    flat(roads, land)
     json.dump({'v': 1, 'tiles': names}, open(f'{OUT}/index.json', 'w'), separators=(',', ':'))
     open(f'{OUT}/NOTICE.txt', 'w').write(
         'Map data (c) OpenStreetMap contributors, https://www.openstreetmap.org/copyright\n'

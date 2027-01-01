@@ -1,5 +1,5 @@
 import { type ReactElement, type ReactNode, cloneElement, createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { ART, AVATAR_ART, AVATAR_VIEWBOX, type Avatar, ICONS, SG_TILE_CHOICES, TILE_SOURCES, type TileSourceKey, WORLD_TILE_CHOICES } from '@zorion/core';
+import { ART, AVATAR_ART, AVATAR_VIEWBOX, type Avatar, ICONS } from '@zorion/core';
 import { ErrorPage } from './errors';
 
 type R = Record<string, any>;
@@ -932,7 +932,7 @@ function Categories({ admin }: { admin: AdminUser }) {
   );
 }
 
-// ---------- maps: where places, trip times and map tiles come from ----------
+// ---------- maps: where places and trip times come from, and how the map looks ----------
 function Maps({ admin }: { admin: AdminUser }) {
   const [d, reload, error] = useLoad<R>('/categories');
   const [maps, reloadMaps] = useLoad<R>('/maps');
@@ -941,16 +941,6 @@ function Maps({ admin }: { admin: AdminUser }) {
   const edit = admin.role === 'super';
   const st = d.settings as R;
   const setting = (body: R) => run(async () => { await call('PUT', '/settings', body); reload(); }, 'Saved');
-  const tilesSg = (st.map_tiles_sg ?? 'zorion') as TileSourceKey;
-  const tilesWorld = (st.map_tiles_world ?? 'openfreemap') as TileSourceKey;
-  const backup = ((st.map_tiles_backup ?? ['openfreemap', 'versatiles']) as TileSourceKey[]);
-  const move = (k: TileSourceKey, by: number) => { const list = [...backup]; const i = list.indexOf(k); const j = i + by; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j]!, list[i]!]; setting({ map_tiles_backup: list }); };
-  const tileOpt = (name: string, value: TileSourceKey, current: TileSourceKey, key: string) => (
-    <label key={value} className={`opt${current === value ? ' on' : ''}`}>
-      <input type="radio" name={key} checked={current === value} disabled={!edit} onChange={() => setting({ [key]: value })} />
-      <span><strong>{TILE_SOURCES[value].name}</strong><br /><span className="sub">{TILE_SOURCES[value].note}</span></span>
-    </label>
-  );
   return (
     <>
       <Head title="Maps" />
@@ -987,16 +977,9 @@ function Maps({ admin }: { admin: AdminUser }) {
           </>}
         </section>
         <section>
-          <h2>Map tiles</h2>
-          <p className="sub">Zorion's own map comes with the app; the others load in each person's browser straight from the service. Free, no key. Changes apply straight away.</p>
-          <div className="field"><span>In Singapore</span>{SG_TILE_CHOICES.map((k) => tileOpt(TILE_SOURCES[k].name, k, tilesSg, 'map_tiles_sg'))}</div>
-          <div className="field"><span>Everywhere else</span>{WORLD_TILE_CHOICES.map((k) => tileOpt(TILE_SOURCES[k].name, k, tilesWorld, 'map_tiles_world'))}</div>
-          <div className="field"><span>If tiles fail to load, try</span>
-            <div className="order">{backup.map((k, i) => <div className="line flat" key={k}><span className="row"><span className="numb">{i + 1}</span><strong>{TILE_SOURCES[k].name}</strong></span>{edit && <span className="row"><button className="btn" aria-label={`Move ${TILE_SOURCES[k].name} up`} disabled={i === 0} onClick={() => move(k, -1)}>Up</button><button className="btn" aria-label={`Move ${TILE_SOURCES[k].name} down`} disabled={i === backup.length - 1} onClick={() => move(k, 1)}>Down</button></span>}</div>)}</div>
-          </div>
-          <h3 className="sub-h">Look</h3>
+          <h2>The map</h2>
+          <p className="sub">Zorion's own, in every country: a 3D city, or the same streets drawn flat on phones that can't show 3D. Singapore comes with the app. Elsewhere each person's browser loads open map data from OpenFreeMap. Free, no key.</p>
           <div className="line"><span>Start in 3D</span><Toggle on={st.map_start_3d !== false} label="Start in 3D" disabled={!edit} onChange={(v) => setting({ map_start_3d: v })} /></div>
-          <div className="line"><span>3D buildings</span><Toggle on={st.map_buildings !== false} label="3D buildings" disabled={!edit} onChange={(v) => setting({ map_buildings: v })} /></div>
           <div className="line"><span>Animate routes</span><Toggle on={st.map_animate !== false} label="Animate routes" disabled={!edit} onChange={(v) => setting({ map_animate: v })} /></div>
           <p className="sub">People who turn on reduced motion on their device never see the animation.</p>
         </section>
@@ -1195,9 +1178,7 @@ function describe(l: R, admins: R[]): string {
         if (l.target === 'places_provider') return `Changed places to ${PLACES[detail.value] ?? detail.value}`;
         if (l.target === 'routing_provider') return `Changed trip times to ${ROUTES[detail.value] ?? detail.value}`;
         if (l.target === 'blocked_words') return 'Changed blocked words';
-        if (l.target === 'map_tiles_sg') return `Set Singapore map tiles to ${TILE_SOURCES[detail.value as TileSourceKey]?.name ?? detail.value}`;
-        if (l.target === 'map_tiles_world') return `Set map tiles to ${TILE_SOURCES[detail.value as TileSourceKey]?.name ?? detail.value}`;
-        if (l.target === 'map_tiles_backup') return 'Changed the backup map tiles';
+        if (String(l.target).startsWith('map_tiles_')) return 'Changed the map tiles';
         if (l.target === 'map_start_3d') return detail.value ? 'Maps start in 3D' : 'Maps start flat';
         if (l.target === 'map_buildings') return detail.value ? 'Turned 3D buildings on' : 'Turned 3D buildings off';
         if (l.target === 'map_animate') return detail.value ? 'Turned route animation on' : 'Turned route animation off';

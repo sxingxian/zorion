@@ -4,6 +4,8 @@ export const ORIGIN = { lng: 103.83, lat: 1.335 };
 export const TILE = 100;
 /** What the picture of the whole island covers, from the origin to each edge. */
 export const HALF = { x: 3200, z: 2000 };
+/** How far the closer overview of a city abroad reaches each way. */
+export const CLOSER = { x: 1600, z: 1300 };
 const PER_LNG = (111_320 * Math.cos((ORIGIN.lat * Math.PI) / 180)) / 10;
 const PER_LAT = 110_574 / 10;
 
@@ -12,7 +14,15 @@ export const toXZ = (lng: number, lat: number): XZ => [(lng - ORIGIN.lng) * PER_
 
 export interface Building { h: number; base: number; kind: number; p: XZ[] }
 export interface Road { w: number; p: XZ[] }
-export interface CityTile { buildings: Building[]; roads: Road[]; land: XZ[][][] }
+/** A street's name: where its middle is, which way it runs, and how much straight room it has. Rank 0 is an expressway. */
+export interface Label { name: string; at: XZ; turn: number; room: number; rank: number }
+export interface CityTile {
+  buildings: Building[];
+  roads: Road[];
+  land: XZ[][][];
+  /** Only abroad: what's cut out of the land, what's planted, railways and names. In Singapore the land has its water cut out, and what isn't built is green. */
+  more?: { water: XZ[][][]; green: XZ[][][]; rails: XZ[][]; labels: Label[] };
+}
 
 /** Reads one unpacked tile. Throws on anything that isn't a tile, such as an error page served in its place. */
 export function decodeTile(buf: ArrayBuffer): CityTile {
@@ -57,7 +67,7 @@ export function decodeTile(buf: ArrayBuffer): CityTile {
 }
 
 /** The tiles under a set of points on the ground, nearest to `at` first, at most `cap`. */
-export function tilesUnder(points: readonly XZ[], at: XZ, have: ReadonlySet<string>, cap: number): string[] {
+export function tilesUnder(points: readonly XZ[], at: XZ, have: { has(name: string): boolean }, cap: number): string[] {
   const names = new Set(points.map(([x, z]) => `${Math.floor(x / TILE)}_${Math.floor(z / TILE)}`));
   const far = (name: string) => { const [x, z] = tileCentre(name); return Math.hypot(x - at[0], z - at[1]); };
   return [...names].filter((n) => have.has(n)).sort((a, b) => far(a) - far(b)).slice(0, cap);
