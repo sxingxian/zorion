@@ -60,10 +60,11 @@ describe('map data from other countries', () => {
     expect(l!.room).toBeGreaterThan(10);
   });
 
-  it('draws the country around with only its big roads', () => {
+  it('draws the country around with its towns and only its big roads', () => {
     const line = (kind: string, y: number): Shape => ({ type: 2, rings: [[[0, y], [4096, y]]], is: { class: kind } });
-    const o = simple(buf({ transportation: [line('motorway', 100), line('minor', 200), line('rail', 300)] }), place);
+    const o = simple(buf({ transportation: [line('motorway', 100), line('minor', 200), line('rail', 300)], landuse: [{ type: 3, rings: [box(0, 0, 900)], is: { class: 'residential' } }, { type: 3, rings: [box(0, 0, 90)], is: { class: 'school' } }] }), place);
     expect(o.roads.map((r) => r.w)).toEqual([1.3]);
+    expect(o.town).toHaveLength(1);
   });
 
   it('cuts lines and outlines cleanly', () => {
@@ -99,7 +100,7 @@ describe('which ground a meetup stands on', () => {
     vi.stubGlobal('fetch', async (url: string) => { asked.push(String(url)); return String(url).endsWith('/planet') ? Response.json({ tiles: ['https://tiles.openfreemap.org/planet/week/{z}/{x}/{y}.pbf'] }) : new Response(null, { status: 404 }); });
     const g = at(-0.12, 51.5), t = await g.load('0_0', new AbortController().signal);
     expect(t).toMatchObject({ buildings: [], roads: [] });
-    expect(t.land).toHaveLength(1);
+    expect(t.more!.water).toEqual(t.land); // water from edge to edge
     expect(asked.every((u) => u.startsWith('https://tiles.openfreemap.org/'))).toBe(true);
     expect(asked.some((u) => /\/14\/8\d{3}\/5\d{3}\.pbf$/.test(u))).toBe(true); // London
   });

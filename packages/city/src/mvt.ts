@@ -9,6 +9,7 @@ type Place = (px: number, py: number, extent: number) => XZ;
 const WIDTH: Record<string, number> = { motorway: 1.3, trunk: 1.2, primary: 1.2, secondary: 1, tertiary: 0.85, minor: 0.65, busway: 0.6, service: 0.36 };
 const RANK = ['motorway', 'trunk', 'primary', 'secondary', 'tertiary'];
 const GREEN = new Set(['wood', 'grass', 'farmland', 'wetland']);
+const TOWN = new Set(['residential', 'suburb', 'quarter', 'neighbourhood', 'commercial', 'industrial', 'retail']);
 const MOST = 6000; // buildings in one square kilometre; the densest real ones have about that
 
 const area = (p: readonly XZ[]) => p.reduce((s, [x, z], i) => { const [u, v] = p[(i + 1) % p.length]!; return s + (x * v - u * z) / 2; }, 0);
@@ -120,6 +121,7 @@ function* planted(t: VectorTile): Generator<VectorTileFeature> {
   for (const f of features(t, 'landcover')) if (f.type === 3 && GREEN.has(String(f.properties.class))) yield f;
   for (const f of features(t, 'landuse')) if (f.type === 3 && (f.properties.class === 'cemetery' || f.properties.class === 'pitch')) yield f;
 }
+const builtUp = function* (t: VectorTile) { for (const f of features(t, 'landuse')) if (f.type === 3 && TOWN.has(String(f.properties.class))) yield f; };
 const wet = function* (t: VectorTile) { for (const f of features(t, 'water')) if (f.type === 3 && f.properties.brunnel !== 'tunnel' && !f.properties.intermittent) yield f; };
 const open = (b: ArrayBuffer) => new VectorTile(new PbfReader(new Uint8Array(b)));
 
@@ -159,5 +161,5 @@ export function cut(buf: ArrayBuffer, place: Place): Map<string, CityTile> {
 export function simple(buf: ArrayBuffer, place: Place): Overview {
   const t = open(buf), box: Box = [...place(0, 0, 1), ...place(1, 1, 1)];
   const shapes = (list: Iterable<VectorTileFeature>) => [...list].map((f) => rings(f, place).map((q) => cutRing(q, box)).filter((q) => q.length)).filter((r) => r.length);
-  return { land: null, water: shapes(wet(t)), green: shapes(planted(t)), roads: [...streets(t, place)].filter((s) => !s.rail && s.w >= 1).flatMap(({ w, p }) => cutLine(p, box).map((q) => ({ w, p: q }))), labels: [...names(t, place)].filter((l) => l.rank < 4) };
+  return { land: null, water: shapes(wet(t)), green: shapes(planted(t)), town: shapes(builtUp(t)), roads: [...streets(t, place)].filter((s) => !s.rail && s.w >= 1).flatMap(({ w, p }) => cutLine(p, box).map((q) => ({ w, p: q }))), labels: [...names(t, place)].filter((l) => l.rank < 4) };
 }

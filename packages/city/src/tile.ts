@@ -4,6 +4,8 @@ export const ORIGIN = { lng: 103.83, lat: 1.335 };
 export const TILE = 100;
 /** What the picture of the whole island covers, from the origin to each edge. */
 export const HALF = { x: 3200, z: 2000 };
+/** How far the closer overview of a city abroad reaches each way. */
+export const CLOSER = { x: 1600, z: 1300 };
 const PER_LNG = (111_320 * Math.cos((ORIGIN.lat * Math.PI) / 180)) / 10;
 const PER_LAT = 110_574 / 10;
 

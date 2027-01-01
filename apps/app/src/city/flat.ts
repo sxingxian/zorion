@@ -3,17 +3,18 @@
 // a picture a little larger than the screen; moving the map slides that picture, and a fresh one follows when it rests.
 import { type Ground, type Overview, groundFor, singapore } from '@zorion/city/ground';
 import { type Building, type CityTile, HALF, type Label, type Road, TILE, type XZ, tileCentre, tilesUnder } from '@zorion/city/tile';
-import { type MapData, type Mark, framed, marks, reducedMotion } from '../mapmarks';
+import { type MapData, type Mark, framed, marks, reducedMotion, untangle } from '../mapmarks';
 import type { Shot } from './map';
 
 const LOOK = {
-  light: { sea: '#bcd3f5', green: '#cfe2c6', town: '#eceaf2', edge: '#d6d3df', road: '#ffffff', main: '#ffffff', side: '#c4c0d1', shade: '#b3aec3', roof: '#f8f7fb', rim: '#d0ccdb', rail: '#b9b5c6', text: '#3c3946', halo: '#ffffff', ink: '#26252c', dim: '#ffffff' },
-  dark: { sea: '#15244d', green: '#1a2e2b', town: '#1b1824', edge: '#121019', road: '#4a4259', main: '#8a6488', side: '#2a2538', shade: '#211d2d', roof: '#3f3952', rim: '#5b5274', rail: '#4a4359', text: '#e6dff2', halo: '#13101b', ink: '#f5f5f7', dim: '#4a4555' },
+  light: { sea: '#bcd3f5', green: '#cfe2c6', town: '#eceaf2', built: '#dfdce8', edge: '#d6d3df', road: '#ffffff', main: '#ffffff', side: '#c4c0d1', shade: '#b3aec3', roof: '#f8f7fb', rim: '#d0ccdb', rail: '#b9b5c6', text: '#3c3946', halo: '#ffffff', ink: '#26252c', dim: '#ffffff' },
+  dark: { sea: '#15244d', green: '#1a2e2b', town: '#1b1824', built: '#262130', edge: '#121019', road: '#4a4259', main: '#8a6488', side: '#2a2538', shade: '#211d2d', roof: '#3f3952', rim: '#5b5274', rail: '#4a4359', text: '#e6dff2', halo: '#13101b', ink: '#f5f5f7', dim: '#4a4555' },
 } as const;
 const CLOSEST = 11.5, FURTHEST = 0.1; // pixels to one unit (10 metres)
-const STREETS_FROM = 0.9; // further out than this, the simple overview stands in for streets and buildings
+const STREETS_FROM = 0.9, PLAIN_FROM = 0.5; // further out than this (abroad, the second), the simple overview stands in for streets and buildings
+const DETAIL_FROM = 2; // and from here on, every building
 const MARGIN = 0.25; // how much the picture reaches past each edge of the screen
-const MOST_TILES = 48;
+const MOST_TILES = 64;
 
 export function createFlat(container: HTMLElement, first: Shot, opts: { dark: boolean; onMoved: (moved: boolean) => void }) {
   const look = opts.dark ? LOOK.dark : LOOK.light, still = reducedMotion(), stop = new AbortController();
@@ -39,8 +40,9 @@ export function createFlat(container: HTMLElement, first: Shot, opts: { dark: bo
     const to = { ...eye, fx: room.x + w / 2, fy: room.y + label + h / 2 }, points = data ? framed(data).map(([a, b]) => ground.toXZ(a, b)) : [];
     if (!points.length) return to;
     const xs = points.map((p) => p[0]), zs = points.map((p) => p[1]), [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-    const fit = Math.min((w - 2 * Math.min(64, w * 0.14)) / Math.max(0.1, x1 - x0), (h - 2 * Math.min(52, h * 0.18)) / Math.max(0.1, z1 - z0));
-    return { ...to, x: (x0 + x1) / 2, z: (z0 + z1) / 2, s: clamp(fit, FURTHEST, points.length > 1 ? CLOSEST : 7) };
+    const up = Math.min(38, h * 0.15), down = Math.min(66, h * 0.27); // a marker's name hangs below it, and the map's credit lies along the bottom
+    const fit = Math.min((w - 2 * Math.min(64, w * 0.14)) / Math.max(0.1, x1 - x0), (h - up - down) / Math.max(0.1, z1 - z0));
+    return { ...to, fy: to.fy + (up - down) / 2, x: (x0 + x1) / 2, z: (z0 + z1) / 2, s: clamp(fit, FURTHEST, points.length > 1 ? CLOSEST : 7) };
   }
   const setTouched = (v: boolean) => { if (v !== touched) { touched = v; opts.onMoved(v); } };
   function go(smooth: boolean) {
@@ -51,8 +53,9 @@ export function createFlat(container: HTMLElement, first: Shot, opts: { dark: bo
   }
 
   // ---------- the streets ----------
-  const tiles = new Map<string, CityTile | null>(); // null while it's on its way, or didn't come
-  let around: Overview | null = null, wanted: string[] = [], loading = 0, opened = false, due = 0, timer = 0, lean = false;
+  const tiles = new Map<string, CityTile | null>(); // by detail and name; null while it's on its way, or didn't come
+  const plain = () => !ground.sg && eye.s < DETAIL_FROM, key = (name: string, less = plain()) => (less ? `~${name}` : name);
+  let around: Overview | null = null, wanted: string[] = [], loading = 0, opened = false, due = 0, timer = 0, lean = false, asked = '';
   function lay() {
     const mine = ground, current = () => !dead && mine === ground;
     tiles.clear();
@@ -60,24 +63,33 @@ export function createFlat(container: HTMLElement, first: Shot, opts: { dark: bo
     wanted = [];
     opened = false;
     mine.open().then(() => { if (current()) { opened = true; repaint(0); } }).catch(() => {}); // the crew's map still works on plain ground
-    mine.overview(stop.signal).then((o) => { if (current()) { around = o; repaint(0); } }).catch(() => {});
+    asked = '';
+  }
+  /** The country around. Abroad it costs a few large files, so only once someone zooms out that far. */
+  function widen() {
+    const which = ground.sg ? 'all' : eye.s > PLAIN_FROM * 1.1 ? asked : eye.s > 0.22 ? 'closer' : 'all';
+    if (which === asked) return;
+    const mine = ground;
+    asked = which;
+    mine.overview(stop.signal, which === 'closer').then((o) => { if (!dead && mine === ground && asked === which) { around = o; repaint(0); } }).catch(() => {});
   }
   function choose() {
-    if (!opened || eye.s < STREETS_FROM) { wanted = []; return; }
+    widen();
+    if (!opened || eye.s < (ground.sg ? STREETS_FROM : PLAIN_FROM)) { wanted = []; return; }
     const reach: XZ[] = [], [w, h] = [size.w / eye.s, size.h / eye.s], [x0, z0] = [eye.x - eye.fx / eye.s, eye.z - eye.fy / eye.s];
     for (let x = x0; ; x += TILE * 0.9) { for (let z = z0; ; z += TILE * 0.9) { reach.push([Math.min(x, x0 + w), Math.min(z, z0 + h)]); if (z > z0 + h) break; } if (x > x0 + w) break; }
     wanted = tilesUnder(reach, [eye.x, eye.z], ground, MOST_TILES);
-    if (tiles.size > 120) for (const name of tiles.keys()) if (!wanted.includes(name)) tiles.delete(name);
+    if (tiles.size > 120) for (const k of tiles.keys()) if (!wanted.includes(k.replace('~', ''))) tiles.delete(k);
     pump();
   }
   function pump() {
     for (const name of wanted) {
       if (loading >= 6) return;
-      if (tiles.has(name)) continue;
-      const mine = ground;
-      tiles.set(name, null);
+      const mine = ground, less = plain(), k = key(name);
+      if (tiles.has(k)) continue;
+      tiles.set(k, null);
       loading++;
-      mine.load(name, stop.signal).then((t) => { if (mine === ground && !dead) { tiles.set(name, t); repaint(160); } }).catch(() => {}).finally(() => { loading--; if (!dead) pump(); });
+      mine.load(name, stop.signal, less).then((t) => { if (mine === ground && !dead) { tiles.set(k, t); repaint(160); } }).catch(() => {}).finally(() => { loading--; if (!dead) pump(); });
     }
   }
   /** Paints a fresh picture soon; several reasons at once make one picture. */
@@ -102,7 +114,7 @@ export function createFlat(container: HTMLElement, first: Shot, opts: { dark: bo
     const line = (p: readonly XZ[], o: XZ, up = 0) => { for (let i = 0; i < p.length; i++) { const x = (p[i]![0] + o[0]) * s + dx, y = (p[i]![1] + o[1]) * s + dz - up; if (i) g.lineTo(x, y); else g.moveTo(x, y); } };
     const seen = (p: readonly XZ[], o: XZ, more: number) => { let [a, b, c, d] = [Infinity, Infinity, -Infinity, -Infinity]; for (const q of p) { a = Math.min(a, q[0]); c = Math.max(c, q[0]); b = Math.min(b, q[1]); d = Math.max(d, q[1]); } return (c + o[0]) * s + dx > -more && (a + o[0]) * s + dx < w + more && (d + o[1]) * s + dz > -more && (b + o[1]) * s + dz < h + more; };
     const fill = (shapes: XZ[][][], o: XZ, color: string) => { g.fillStyle = color; for (const rings of shapes) { if (!seen(rings[0]!, o, 2)) continue; g.beginPath(); for (const p of rings) { line(p, o); g.closePath(); } g.fill('evenodd'); } };
-    const O: XZ = [0, 0], here = wanted.flatMap((name) => { const t = tiles.get(name); return t ? [{ t, o: tileCentre(name) }] : []; });
+    const O: XZ = [0, 0], here = wanted.flatMap((name) => { const t = tiles.get(key(name)) ?? tiles.get(key(name, !plain())); return t ? [{ t, o: tileCentre(name) }] : []; });
     const roads = here.flatMap(({ t, o }) => t.roads.flatMap((r) => (seen(r.p, o, 12) ? [{ r, o }] : []))).sort((a, b) => a.r.w - b.r.w);
     const stroke = (list: Array<{ r: Road; o: XZ }>, color: string, width: (w: number) => number) => {
       g.strokeStyle = color;
@@ -140,6 +152,7 @@ export function createFlat(container: HTMLElement, first: Shot, opts: { dark: bo
       g.stroke();
       g.restore();
     } else {
+      if (around?.town.length) { g.fillStyle = look.built; g.beginPath(); for (const p of around.town.flat()) if (seen(p, O, 2)) { line(p, O); g.closePath(); } g.fill('nonzero'); }
       fill(around?.green ?? [], O, look.green);
       fill(around?.water ?? [], O, look.sea);
       g.fillStyle = look.town;
@@ -305,6 +318,7 @@ export function createFlat(container: HTMLElement, first: Shot, opts: { dark: bo
     } else repaint(0);
     const at = (lng: number, lat: number): XZ => { const [x, z] = ground.toXZ(lng, lat); return [sx(x), sy(z)]; };
     crew(g, at);
+    untangle(shown, (m) => at(m.lng, m.lat));
     for (const m of shown) { const [x, y] = at(m.lng, m.lat); m.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, ${m.anchor === 'bottom' ? '-100%' : '-50%'})`; }
     if (glide) kick(); else if (painted && !same) repaint(180);
   }

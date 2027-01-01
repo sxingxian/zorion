@@ -56,6 +56,14 @@ export function marks(data: MapData): Mark[] {
   return out;
 }
 
+/** Hides the word "Middle" while your pig stands on it: half a word behind the pig reads as a mistake. */
+export function untangle(shown: Mark[], at: (m: Mark) => readonly [number, number]): void {
+  const word = shown[0]?.el.querySelector<HTMLElement>('.mk-spot + .mk-tag'), you = shown.find((m) => m.el.querySelector('.mk-you'));
+  if (!word) return;
+  const [x, y] = at(shown[0]!), [u, v] = you ? at(you) : [Infinity, Infinity];
+  word.style.visibility = Math.abs(x - u) < 62 && v - y > -50 && v - y < 44 ? 'hidden' : '';
+}
+
 /** What the view frames: the place and you once it's set; the places while voting; otherwise everyone. */
 export function framed(data: MapData): [number, number][] {
   const at = (p: { lng: number; lat: number }): [number, number] => [p.lng, p.lat];

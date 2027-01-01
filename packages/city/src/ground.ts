@@ -2,10 +2,10 @@
 // read from OpenFreeMap's open map data, which the browser fetches itself: that service sees the person's network
 // address and which squares they look at, and nothing about the meetup.
 import type { CityTile, Label, Road, XZ } from './tile';
-import { HALF, TILE, loadTile, toXZ } from './tile';
+import { CLOSER, HALF, TILE, loadTile, toXZ } from './tile';
 
 /** The country around, drawn simply, for when the map is zoomed out. Coordinates are from the ground's origin. */
-export interface Overview { land: XZ[][][] | null; water: XZ[][][]; green: XZ[][][]; roads: Road[]; labels: Label[] }
+export interface Overview { land: XZ[][][] | null; water: XZ[][][]; green: XZ[][][]; town: XZ[][][]; roads: Road[]; labels: Label[] }
 
 export interface Ground {
   sg: boolean;
@@ -13,8 +13,10 @@ export interface Ground {
   /** Gets ready to answer `has` and `load`. */
   open(): Promise<void>;
   has(tile: string): boolean;
-  load(tile: string, signal: AbortSignal): Promise<CityTile>;
-  overview(signal: AbortSignal): Promise<Overview>;
+  /** `plain` is enough from further away: abroad it's a fraction of the size, with only the larger buildings. */
+  load(tile: string, signal: AbortSignal, plain?: boolean): Promise<CityTile>;
+  /** `closer` shows more streets, for about 16 km each way. */
+  overview(signal: AbortSignal, closer?: boolean): Promise<Overview>;
 }
 
 const FILES = '/city/v1';
@@ -28,7 +30,7 @@ let have: ReadonlySet<string> = new Set();
 const list = once(async () => { have = new Set(((await json(`${FILES}/index.json`)) as { tiles: string[] }).tiles); });
 const flatFile = once(async (): Promise<Overview> => {
   const f = (await json(`${FILES}/flat.json`)) as { land: number[][][]; roads: [number, number[]][]; labels: [string, number, number, number, number, number][] };
-  return { land: f.land.map((p) => p.map(pairs)), water: [], green: [], roads: f.roads.map(([w, p]) => ({ w: w / 10, p: pairs(p) })), labels: f.labels.map(([name, x, z, turn, room, rank]) => ({ name, at: [x / 10, z / 10], turn, room: room / 10, rank })) };
+  return { land: f.land.map((p) => p.map(pairs)), water: [], green: [], town: [], roads: f.roads.map(([w, p]) => ({ w: w / 10, p: pairs(p) })), labels: f.labels.map(([name, x, z, turn, room, rank]) => ({ name, at: [x / 10, z / 10], turn, room: room / 10, rank })) };
 });
 export const singapore: Ground = {
   sg: true,
@@ -74,36 +76,38 @@ function abroad(lng0: number, lat0: number): Ground {
   }
   // One of the service's squares covers several of ours, so each is kept for its neighbours. The oldest go first.
   const kept = new Map<string, Promise<Map<string, CityTile> | null>>();
-  const square = (x: number, y: number) => {
-    const key = `${x}/${y}`;
+  const square = (zoom: number, x: number, y: number) => {
+    const key = `${zoom}/${x}/${y}`;
     let p = kept.get(key);
     if (!p) {
-      p = read(14, x, y, (m, b, place) => m.cut(b, place));
+      p = read(zoom, x, y, (m, b, place) => m.cut(b, place));
       p.catch(() => kept.delete(key));
       kept.set(key, p);
       if (kept.size > 40) kept.delete(kept.keys().next().value!);
     }
     return p;
   };
-  const overview = once(async (): Promise<Overview> => {
-    const all = await Promise.all(over(-HALF.x, -HALF.z, HALF.x, HALF.z, 10).map(({ x, y }) => read(10, x, y, (m, b, place) => m.simple(b, place)).catch(() => null)));
+  const wide = (zoom: number, rx: number, rz: number) => once(async (): Promise<Overview> => {
+    const all = await Promise.all(over(-rx, -rz, rx, rz, zoom).map(({ x, y }) => read(zoom, x, y, (m, b, place) => m.simple(b, place)).catch(() => null)));
     const got = all.filter((o) => o !== null);
     if (!got.length) throw new Error('map: nothing came');
-    return { land: null, water: got.flatMap((o) => o.water), green: got.flatMap((o) => o.green), roads: got.flatMap((o) => o.roads), labels: got.flatMap((o) => o.labels) };
+    return { land: null, water: got.flatMap((o) => o.water), green: got.flatMap((o) => o.green), town: got.flatMap((o) => o.town), roads: got.flatMap((o) => o.roads), labels: got.flatMap((o) => o.labels) };
   });
+  const whole = wide(8, HALF.x, HALF.z), closer = wide(10, CLOSER.x, CLOSER.z);
   return {
     sg: false,
     toXZ: to,
     open: async () => { await address(); },
     has: (name) => { const [i, j] = name.split('_').map(Number) as [number, number]; return Math.abs(i + 0.5) * TILE < HALF.x && Math.abs(j + 0.5) * TILE < HALF.z; },
-    async load(name, signal) {
-      const [i, j] = name.split('_').map(Number) as [number, number], h = TILE / 2;
-      const parts = (await Promise.all(over(i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE, 14).map(({ x, y }) => square(x, y)))).map((m) => m?.get(name)).filter((t) => t !== undefined);
+    async load(name, signal, plain = false) { // a square the service doesn't have is open sea
+      const [i, j] = name.split('_').map(Number) as [number, number], h = TILE / 2, zoom = plain ? 13 : 14;
+      const got = await Promise.all(over(i * TILE, j * TILE, (i + 1) * TILE, (j + 1) * TILE, zoom).map(({ x, y }) => square(zoom, x, y))), parts = got.map((m) => m?.get(name)).filter((t) => t !== undefined);
       signal.throwIfAborted();
       const all = <K extends 'water' | 'green' | 'rails' | 'labels'>(k: K) => parts.flatMap((t) => t.more![k] as unknown[]) as NonNullable<CityTile['more']>[K];
-      return { buildings: parts.flatMap((t) => t.buildings), roads: parts.flatMap((t) => t.roads), land: [[[[-h, -h], [-h, h], [h, h], [h, -h]]]], more: { water: all('water'), green: all('green'), rails: all('rails'), labels: all('labels') } };
+      const edge: XZ[][] = [[[-h, -h], [-h, h], [h, h], [h, -h]]];
+      return { buildings: parts.flatMap((t) => t.buildings), roads: parts.flatMap((t) => t.roads), land: [edge], more: { water: got.some((m) => m) ? all('water') : [edge], green: all('green'), rails: all('rails'), labels: all('labels') } };
     },
-    overview,
+    overview: (_, near) => (near ? closer() : whole()),
   };
 }
 

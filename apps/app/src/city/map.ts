@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import type { MapSettings } from '@zorion/core';
-import { type MapData, type Mark, framed, marks, reducedMotion } from '../mapmarks';
+import { type MapData, type Mark, framed, marks, reducedMotion, untangle } from '../mapmarks';
 import { createRing } from '@zorion/city/ring';
 import { type Ground, groundFor, singapore } from '@zorion/city/ground';
 import { type TileModel, createWorld, farPicture } from '@zorion/city/scene';
@@ -220,24 +220,27 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
     dirty = true;
   }
   const spot = new THREE.Vector3();
+  const onScreen = (m: Mark): XZ => { const [x, z] = toXZ(m.lng, m.lat); spot.set(x, 0.3, z).project(camera); return [((spot.x + 1) / 2) * size.w, ((1 - spot.y) / 2) * size.h]; };
   function pin() {
+    untangle(shown, onScreen);
     for (const m of shown) {
-      const [x, z] = toXZ(m.lng, m.lat);
-      spot.set(x, 0.3, z).project(camera);
+      const [x, y] = onScreen(m);
       const on = spot.z < 1 && Math.abs(spot.x) < 1.3 && Math.abs(spot.y) < 1.3;
       m.el.style.visibility = on ? '' : 'hidden';
-      if (on) m.el.style.transform = `translate(${((spot.x + 1) / 2) * size.w}px, ${((1 - spot.y) / 2) * size.h}px) translate(-50%, ${m.anchor === 'bottom' ? '-100%' : '-50%'})`;
+      if (on) m.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, ${m.anchor === 'bottom' ? '-100%' : '-50%'})`;
     }
   }
 
   // ---------- the city, a square kilometre at a time ----------
   let opened = false; // the ground's list of tiles has come
-  const tiles = new Map<string, { model?: TileModel; rise: number }>();
+  interface Slot { model?: TileModel; rise: number; plain: boolean }
+  const tiles = new Map<string, Slot>();
   let loading = 0, misses = 0, built = 0;
   const queue: Array<() => void> = []; // tiles are built one per frame so the map never stalls
   const seed = (name: string) => { let h = 7; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h; };
   const drop = (name: string) => { const t = tiles.get(name); if (t?.model) { scene.remove(t.model.group); t.model.dispose(); } tiles.delete(name); };
-  let wanted: string[] = [];
+  let widen: (() => void) | null = null; // asks for more of the country around, once it's in view
+  let wanted: string[] = [], near: (name: string) => boolean = () => true;
   const ray = new THREE.Vector3();
   /** The ground on screen, as a grid of points. What the page covers, what's past the horizon and what's beyond the haze are left out. */
   function onGround(): XZ[] {
@@ -256,7 +259,10 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
     camera.updateMatrixWorld();
     // Nearest to the front of the view first: that's where missing detail shows.
     const f = d * 0.2 * Math.sin(view.phi), at: XZ = [controls.target.x + Math.sin(view.theta) * f, controls.target.z + Math.cos(view.theta) * f];
+    if (d > 700) widen?.();
     wanted = d > DETAIL_TO ? [] : tilesUnder(onGround(), at, ground, MOST_TILES);
+    // Abroad, what stands further back comes from smaller files without the smallest buildings.
+    near = (name) => { const [x, z] = tileCentre(name); return ground.sg || Math.hypot(x - at[0], z - at[1]) < Math.max(150, Math.min(d * 0.5, 230)); };
     const keep = new Set(wanted);
     for (const name of tiles.keys()) if (!keep.has(name)) drop(name);
     for (const name of wanted) { // full detail up close; no trees where they'd be specks
@@ -268,15 +274,17 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
   function pump() {
     for (const name of wanted) {
       if (loading >= 6) return;
-      if (tiles.has(name)) continue;
-      const slot: { model?: TileModel; rise: number } = { rise: still ? 1 : 0 };
+      const now = tiles.get(name), plain = !near(name);
+      if (now && (plain || !now.plain)) continue;
+      const slot: Slot = { plain, model: now?.model, rise: now?.model ? now.rise : still ? 1 : 0 };
       tiles.set(name, slot);
       loading++;
       const mine = ground;
-      mine.load(name, stop.signal).then((t) => {
+      mine.load(name, stop.signal, plain).then((t) => {
         queue.push(() => {
           if (dead || tiles.get(name) !== slot) return;
           const [x, z] = tileCentre(name);
+          if (slot.model) { scene.remove(slot.model.group); slot.model.dispose(); }
           slot.model = world.build(t, seed(name));
           slot.model.group.position.set(x, 0, z);
           slot.model.group.scale.y = Math.max(slot.rise, 0.001);
@@ -399,12 +407,15 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
     settled = '';
     misses = built = 0;
     world.setHome(mine.sg);
+    widen = null;
     const around = (t: THREE.Texture) => { if (!current()) { t.dispose(); return; } world.setIsland(t); dirty = true; kick(); };
     if (mine.sg) {
       new THREE.TextureLoader().load(`${FILES}/${dark ? 'night' : 'day'}.webp`, (t) => { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; around(t); });
     } else {
       around(farPicture(null, dark));
-      mine.overview(stop.signal).then((o) => { if (current()) around(farPicture(o, dark)); }).catch(() => {}); // plain ground stays
+      const whole = mine.overview(stop.signal);
+      whole.then((o) => { if (current()) around(farPicture(o, dark)); }).catch(() => {}); // plain ground stays
+      widen = () => { widen = null; Promise.all([whole, mine.overview(stop.signal, true)]).then(([o, closer]) => { if (current()) around(farPicture(o, dark, closer)); }).catch(() => {}); };
     }
     mine.open().then(() => { if (current()) { opened = true; kick(); } }).catch(() => { if (current()) { if (mine.sg) fail(); else if (!ready) { ready = true; opts.onReady(); } } });
   }

@@ -2,7 +2,7 @@
 // Everything is drawn from the map files; no pictures or models are loaded besides the overview of the whole island.
 import * as THREE from 'three';
 import type { Overview } from './ground';
-import { type Building, type CityTile, HALF, TILE, type XZ, toXZ } from './tile';
+import { CLOSER, type Building, type CityTile, HALF, TILE, type XZ, toXZ } from './tile';
 
 const LOOK = {
   dark: { fog: 0x4c3a4e, top: 0x080d20, mid: 0x222446, horizon: 0x8f6a86, hemi: [0x7f8cad, 0x3a2f2c, 0.72], sun: [0xb4c4f0, 0.9], sunFrom: [90, 150, -70], exposure: 1.15, env: 0.42 },
@@ -80,6 +80,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
   sea.rotation.x = -Math.PI / 2;
   sea.renderOrder = -3;
   scene.add(sea);
+  const pond = new THREE.PlaneGeometry(TILE, TILE);
 
   // ---------- the whole island from far away ----------
   const farMat = new THREE.MeshStandardMaterial({ roughness: 1, alphaTest: 0.5, depthWrite: false, ...(dark ? { emissive: 0xffffff, emissiveIntensity: 0.5 } : {}) });
@@ -227,7 +228,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
       g.globalCompositeOperation = 'source-over';
     }
     const wet = !!t.more?.water.length;
-    if (wet) { g.globalCompositeOperation = 'destination-out'; fill(g, t.more!.water); } // the sea lies underneath
+    if (wet) { g.globalCompositeOperation = 'destination-out'; fill(g, t.more!.water); } // what shows through is water
     const map = new THREE.CanvasTexture(c);
     map.colorSpace = THREE.SRGBColorSpace;
     map.anisotropy = 8;
@@ -244,6 +245,11 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
     mesh.rotation.x = -Math.PI / 2;
     mesh.receiveShadow = true;
     mesh.renderOrder = -1;
+    if (wet) { // over the far picture, which is too coarse to have every river
+      const under = new THREE.Mesh(pond, seaMat);
+      under.renderOrder = -1.5;
+      mesh.add(under);
+    }
     return { mesh, free: () => { geo.dispose(); mat.dispose(); map.dispose(); } };
   }
 
@@ -476,6 +482,7 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
     shadowsChanged() { sun.shadow.needsUpdate = true; },
     dispose() {
       scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose(); for (const x of [m.material].flat()) x?.dispose(); });
+      pond.dispose();
       crown.dispose();
       far.dispose();
       [roadMat, wallMat, treeMat].forEach((m) => m.dispose());
@@ -488,22 +495,43 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
 export type World = ReturnType<typeof createWorld>;
 
 /** What lies around a city abroad, seen from far away: the counterpart of Singapore's island picture. Until the data has come, plain ground. */
-export function farPicture(o: Overview | null, dark: boolean): THREE.Texture {
-  const c = document.createElement('canvas'), k = 0.32;
+export function farPicture(o: Overview | null, dark: boolean, closer?: Overview): THREE.Texture {
+  const c = document.createElement('canvas'), k = closer ? 0.5 : 0.32;
   [c.width, c.height] = [HALF.x * 2 * k, HALF.z * 2 * k];
   const g = c.getContext('2d')!, path = (p: XZ[]) => p.forEach(([x, z], i) => (i ? g.lineTo((x + HALF.x) * k, (z + HALF.z) * k) : g.moveTo((x + HALF.x) * k, (z + HALF.z) * k)));
-  const fill = (shapes: XZ[][][]) => { for (const rings of shapes) { g.beginPath(); for (const p of rings) { path(p); g.closePath(); } g.fill('evenodd'); } };
-  g.fillStyle = dark ? '#302e34' : '#a8a392';
-  g.fillRect(0, 0, c.width, c.height);
-  g.fillStyle = dark ? '#1e2b21' : '#5e7c45';
-  fill(o?.green ?? []);
-  g.lineCap = g.lineJoin = 'round';
-  for (const [grow, color] of (dark ? [[5, 'rgba(255,178,106,.12)'], [1, 'rgba(255,190,130,.75)']] : [[1, '#e8e2d4']]) as Array<[number, string]>) {
-    g.strokeStyle = color;
-    for (const { w, p } of o?.roads ?? []) { g.lineWidth = (w > 1.1 ? 1.5 : 0.8) * grow; g.beginPath(); path(p); g.stroke(); }
+  const trace = (shapes: XZ[][][]) => { g.beginPath(); for (const p of shapes.flat()) { path(p); g.closePath(); } };
+  const fill = (shapes: XZ[][][]) => { for (const s of shapes) { trace([s]); g.fill('evenodd'); } };
+  // Roofs as specks where people live, the same ones every time.
+  const specks = document.createElement('canvas'), s = specks.getContext('2d')!, r = random(11);
+  specks.width = specks.height = 256;
+  for (let i = 0; i < 5200; i++) {
+    const v = r();
+    s.fillStyle = dark ? (v > 0.93 ? 'rgba(255,196,130,.75)' : `rgba(${70 + v * 40},${66 + v * 36},${84 + v * 40},.5)`) : v > 0.78 ? 'rgba(178,118,88,.5)' : v > 0.4 ? 'rgba(232,229,222,.6)' : 'rgba(104,108,114,.32)';
+    s.fillRect(r() * 256, r() * 256, 1 + r() * 2, 1 + r() * 2);
   }
-  g.globalCompositeOperation = 'destination-out';
-  fill(o?.water ?? []);
+  g.lineCap = g.lineJoin = 'round';
+  const draw = (o: Overview | null) => {
+    g.globalCompositeOperation = 'source-over';
+    g.fillStyle = dark ? '#28292b' : '#9aa179';
+    g.fillRect(0, 0, c.width, c.height);
+    g.fillStyle = dark ? '#1e2b21' : '#5e7c45';
+    fill(o?.green ?? []);
+    for (const style of [dark ? '#302e34' : '#b3b0a6', g.createPattern(specks, 'repeat')!]) { g.fillStyle = style; trace(o?.town ?? []); g.fill('nonzero'); }
+    for (const [grow, color] of (dark ? [[5, 'rgba(255,178,106,.12)'], [1, 'rgba(255,190,130,.75)']] : [[1, '#f3efe6']]) as Array<[number, string]>) {
+      g.strokeStyle = color;
+      for (const { w, p } of o?.roads ?? []) { g.lineWidth = (w > 1.1 ? 1.5 : 0.8) * grow; g.beginPath(); path(p); g.stroke(); }
+    }
+    g.globalCompositeOperation = 'destination-out';
+    g.fillStyle = '#000';
+    fill(o?.water ?? []);
+  };
+  draw(o);
+  if (closer) { // drawn over the middle, where more is known
+    g.beginPath();
+    g.rect((HALF.x - CLOSER.x) * k, (HALF.z - CLOSER.z) * k, CLOSER.x * 2 * k, CLOSER.z * 2 * k);
+    g.clip();
+    draw(closer);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   t.anisotropy = 8;
