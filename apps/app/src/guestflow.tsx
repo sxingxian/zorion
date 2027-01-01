@@ -116,8 +116,7 @@ export function GuestFlow({ token, m, setM }: { token: string; m: M; setM: (m: M
     return (
       <>
         <Header pig={pig} />
-        <Deck name="join">
-          <div><Title size="big" over={`${m.hostName} invited you to`}>{m.name}</Title><p style={{ fontSize: 17, fontWeight: 600, paddingTop: 10 }}>{m.dateIsSet ? sched : 'Date to vote on'}</p></div>
+        <Deck name="join" side={<>
           <div className="group">
             <h2 className="l">Who are you?</h2>
             <div className="wraps" role="radiogroup" aria-label="Who are you?">
@@ -126,12 +125,15 @@ export function GuestFlow({ token, m, setM }: { token: string; m: M; setM: (m: M
             </div>
             {unlisted && !locked && <form onSubmit={(e) => { e.preventDefault(); if (typed && !busy) join(); }}><Field label="Your name" value={name} max={LIMITS.inviteeName} onChange={(v) => { setName(v); setPickId(''); }} focus /></form>}
           </div>
+        </>} end={<>
           <Oops>{error}</Oops>
           <Actions>
             <Btn busy={busy} disabled={!pickId && !typed} onClick={join}>{free ? `I'm ${free.name}` : typed ? `Join as ${typed}` : 'Pick your name'}</Btn>
             <Btn kind="second" onClick={() => setView('code')}>I have a code</Btn>
             <p className="links"><a href="/sign-in">Sign in</a><a href="/api/legal/privacy" target="_blank" rel="noopener">Privacy</a><a href="/api/legal/terms" target="_blank" rel="noopener">Terms</a></p>
           </Actions>
+        </>}>
+          <div><Title size="big" over={`${m.hostName} invited you to`}>{m.name}</Title><p style={{ fontSize: 17, fontWeight: 600, paddingTop: 10 }}>{m.dateIsSet ? sched : 'Date to vote on'}</p></div>
         </Deck>
       </>
     );
@@ -172,11 +174,13 @@ export function GuestFlow({ token, m, setM }: { token: string; m: M; setM: (m: M
     return (
       <>
         <Header onBack={() => setView('auto')} pig={pig} />
-        <Deck name="edit">
-          <Title over={m.name} sub="Change any vote that's still open.">Your choices</Title>
+        <Deck name="edit" side={<>
           {choiceRows('edit')}
+        </>} end={<>
           <Oops>{error}</Oops>
           <Actions><Btn onClick={() => setView('auto')}>Done</Btn></Actions>
+        </>}>
+          <Title over={m.name} sub="Change any vote that's still open.">Your choices</Title>
           {told}
         </Deck>
       </>
@@ -194,12 +198,14 @@ export function GuestFlow({ token, m, setM }: { token: string; m: M; setM: (m: M
     return (
       <>
         {head}
-        <Deck name="dates">
-          <Title over={m.name} sub="Tick every one you can make." side={`${mine.length} picked`}>When works, {me.name}?</Title>
+        <Deck name="dates" side={<>
           <div>{m.dates.map((d: M) => { const [day, time] = when(d.startsAt, tz).split(', '), on = mine.includes(d.id); return <button key={d.id} type="button" className="r" style={{ minHeight: 68 }} role="checkbox" aria-checked={on} onClick={() => flip(d.id)}><Dot on={on} /><span className="grow t" style={{ fontSize: 30 }}>{day}</span><strong style={{ fontSize: 17 }}>{time}</strong></button>; })}</div>
+        </>} end={<>
           {codeRow}
           <Oops>{error}</Oops>
           <Actions><Btn busy={busy} disabled={mine.length === 0} onClick={() => send({ ids: mine })}>{editing ? 'Save' : 'Next'}</Btn><Btn kind="second" disabled={busy} onClick={() => send({ ids: [], none: true })}>None work</Btn></Actions>
+        </>}>
+          <Title over={m.name} sub="Tick every one you can make." side={`${mine.length} picked`}>When works, {me.name}?</Title>
           {told}
         </Deck>
       </>
@@ -234,7 +240,20 @@ export function GuestFlow({ token, m, setM }: { token: string; m: M; setM: (m: M
     return (
       <>
         {head}
-        <Deck name={screen} map={!!me.hasLocation && !locked}>
+        <Deck name={screen} map={!!me.hasLocation && !locked} side={<>
+          <div>
+            {askStart && !no && (
+              <>
+                <StartRow isSet={!!me.hasLocation} label={me.startLabel ?? null} hint="Finds places fair to everyone. Only you see it, and it's deleted after the meetup." search={async (q) => (await api('POST', `/g/${token}/start-search`, { q }))} save={async (at) => { const r = await api('POST', `/g/${token}/location`, at); setSettling(!editing); setM(r.meetup); }} />
+                <Switch on={!!me.showOnMap} onChange={(show) => call('/map-visibility', { show })} title="Show me on the map" meta={me.showOnMap ? 'Others see your pin and name' : 'Others see a rough area, with no name'} />
+              </>
+            )}
+            {codeRow}
+          </div>
+        </>} end={<>
+          <Oops>{error}</Oops>
+          <Actions><Btn busy={busy} disabled={(askReply && !sel) || needsStart} onClick={go}>{editing ? 'Save' : no ? 'Send' : needsStart && sel ? 'Add your start' : 'Continue'}</Btn></Actions>
+        </>}>
           <Title over={askReply ? `${m.name}, ${sched}` : m.name}>{!askReply ? `Where from, ${me.name}?` : editing ? 'Change your reply' : `Can you make it, ${me.name}?`}</Title>
           {m.dateChange && !editing && askReply && <Note>{m.hostName} moved the date{m.dateChange.replies === 'cleared' ? ' and asked everyone to reply again.' : '. Your reply still stands.'}</Note>}
           {me.rsvpIsDefault && !editing && askReply && <Note>You picked this date, so you're down as going.</Note>}
@@ -249,17 +268,6 @@ export function GuestFlow({ token, m, setM }: { token: string; m: M; setM: (m: M
               <p className="m">{m.hostName} suggested {travelLabel(m.defaultTravel).toLowerCase()}.</p>
             </div>
           )}
-          <div>
-            {askStart && !no && (
-              <>
-                <StartRow isSet={!!me.hasLocation} label={me.startLabel ?? null} hint="Finds places fair to everyone. Only you see it, and it's deleted after the meetup." search={async (q) => (await api('POST', `/g/${token}/start-search`, { q }))} save={async (at) => { const r = await api('POST', `/g/${token}/location`, at); setSettling(!editing); setM(r.meetup); }} />
-                <Switch on={!!me.showOnMap} onChange={(show) => call('/map-visibility', { show })} title="Show me on the map" meta={me.showOnMap ? 'Others see your pin and name' : 'Others see a rough area, with no name'} />
-              </>
-            )}
-            {codeRow}
-          </div>
-          <Oops>{error}</Oops>
-          <Actions><Btn busy={busy} disabled={(askReply && !sel) || needsStart} onClick={go}>{editing ? 'Save' : no ? 'Send' : needsStart && sel ? 'Add your start' : 'Continue'}</Btn></Actions>
           {told}
         </Deck>
       </>
@@ -270,12 +278,14 @@ export function GuestFlow({ token, m, setM }: { token: string; m: M; setM: (m: M
     return (
       <>
         {head}
-        <Deck name="food">
-          <Title over={m.name} sub={`Pick up to ${m.maxVotes}.`} side={`${mine.length} of ${m.maxVotes}`}>Your vote</Title>
+        <Deck name="food" side={<>
           <Plates people={total} onPick={(k) => flip(k, m.maxVotes)} items={m.ballot.map((b: M) => ({ ...b, on: mine.includes(b.key) }))} />
+        </>} end={<>
           <AdSlot placement="guest_vote" show={m.ads} />
           <Oops>{error}</Oops>
           <Actions><Btn busy={busy} disabled={mine.length === 0} onClick={async () => (await call('/categories', { keys: mine })) && done()}>{editing ? 'Save' : 'Vote'}</Btn></Actions>
+        </>}>
+          <Title over={m.name} sub={`Pick up to ${m.maxVotes}.`} side={`${mine.length} of ${m.maxVotes}`}>Your vote</Title>
         </Deck>
       </>
     );
@@ -286,12 +296,14 @@ export function GuestFlow({ token, m, setM }: { token: string; m: M; setM: (m: M
     return (
       <>
         {head}
-        <Deck name="place" map>
-          <Title over={m.name} sub={`${m.progress.placeVoted} of ${total} voted.`}>Pick a place</Title>
+        <Deck name="place" map side={<>
           <div role="radiogroup" aria-label="Place">{m.places.map((p: M, i: number) => <Row key={p.id} radio on={sel === p.id} onClick={() => setPickId(p.id)} lead={<Dot on={sel === p.id}>{i + 1}</Dot>} title={p.name} meta={p.rating ? `★ ${p.rating}` : (p.address ?? undefined)}>{p.myMinutes != null && <span className="side">{p.myMinutes} min</span>}</Row>)}</div>
           <Credits places={m.places} times={m.places.some((p: M) => p.myMinutes)} />
+        </>} end={<>
           <Oops>{error}</Oops>
           <Actions><Btn busy={busy} disabled={!sel} onClick={async () => (await call('/place', { id: sel })) && done()}>{editing ? 'Save' : 'Vote'}</Btn></Actions>
+        </>}>
+          <Title over={m.name} sub={`${m.progress.placeVoted} of ${total} voted.`}>Pick a place</Title>
         </Deck>
       </>
     );
@@ -301,15 +313,17 @@ export function GuestFlow({ token, m, setM }: { token: string; m: M; setM: (m: M
     return (
       <>
         {head}
-        <Deck name="confirmed" map>
-          <Title size="huge" over={`${m.name} is on`} sub={place?.address}>{place?.name ?? 'No place'}</Title>
-          {m.dateChange && <Note>New date: {sched}.</Note>}
-          <Facts rows={[['When', sched], ['Food', m.winner?.name ?? 'Not set'], ['Your trip', place?.myMinutes != null ? `${place.myMinutes} min` : 'Not known'], ['Coming', `${m.progress.going} going`]]} />
+        <Deck name="confirmed" map side={<>
           {choiceRows('auto')}
           <Updates token={token} m={m} setM={setM} />
           <Oops>{error}</Oops>
           <p className="links"><Link to="/sign-in">Host your own meetup</Link></p>
+        </>} end={<>
           {place?.directions && <Actions><a className="btn" href={place.directions} target="_blank" rel="noopener noreferrer">Directions</a></Actions>}
+        </>}>
+          <Title size="huge" over={`${m.name} is on`} sub={place?.address}>{place?.name ?? 'No place'}</Title>
+          {m.dateChange && <Note>New date: {sched}.</Note>}
+          <Facts rows={[['When', sched], ['Food', m.winner?.name ?? 'Not set'], ['Your trip', place?.myMinutes != null ? `${place.myMinutes} min` : 'Not known'], ['Coming', `${m.progress.going} going`]]} />
           {told}
         </Deck>
       </>
@@ -321,12 +335,14 @@ export function GuestFlow({ token, m, setM }: { token: string; m: M; setM: (m: M
   return (
     <>
       {head}
-      <Deck name="wait" map>
-        <Title size="big" over={m.name} sub={`${m.hostName} ${waitingFor} next. It shows up here.`}>{inSoFar >= total && total > 1 ? "That's everyone" : "You're in"}</Title>
+      <Deck name="wait" map side={<>
         {choiceRows('auto')}
         <Updates token={token} m={m} setM={setM} />
         <Oops>{error}</Oops>
+      </>} end={<>
         <AdSlot placement="guest_vote" show={m.ads} />
+      </>}>
+        <Title size="big" over={m.name} sub={`${m.hostName} ${waitingFor} next. It shows up here.`}>{inSoFar >= total && total > 1 ? "That's everyone" : "You're in"}</Title>
         {told}
       </Deck>
     </>

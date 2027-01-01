@@ -20,7 +20,8 @@ export function Home({ me }: { me: Me }) {
   const [list, setList] = useState<M[] | null>(null);
   const install = useInstall();
   useEffect(() => { api('GET', '/meetups').then((r) => setList(r.meetups)).catch(() => setList([])); }, []);
-  const now = (list ?? []).filter((m) => m.status !== 'ended');
+  const soon = (m: M) => (m.startsAt ? new Date(m.startsAt).getTime() : Infinity); // the next one first; those still voting on a date last
+  const now = (list ?? []).filter((m) => m.status !== 'ended').sort((a, b) => soon(a) - soon(b));
   const past = (list ?? []).filter((m) => m.status === 'ended');
   const [lead, ...rest] = now;
   useScene({ view: 'hero', ...(lead ? { people: lead.people, lit: lead.going } : {}) });
@@ -29,7 +30,28 @@ export function Home({ me }: { me: Me }) {
   return (
     <>
       <Brand to="/"><Link to="/account" aria-label="Account" style={{ borderRadius: 24, display: 'flex' }}><Pig avatar={me.avatar} size={48} ringed /></Link></Brand>
-      <Deck name={list ? 'home' : 'home_loading'}>
+      <Deck name={list ? 'home' : 'home_loading'} side={(rest.length > 0 || past.length > 0) && <>
+        {rest.length > 0 && (
+          <section className="group">
+            <h2 className="l wideonly">Coming up</h2>
+            <div>{rest.map((m) => (
+              <div key={m.id} className="r">
+                <Link to={`/m/${m.id}`} className="cover" aria-label={m.name}>{null}</Link>
+                <Ring people={m.people} lit={m.going} size={32} stroke={11} />
+                <span className="grow">{m.name}<span className="m">{when(m.startsAt, m.timeZone)}</span></span>
+                <span className="m" style={{ textAlign: 'right' }}>{STATUS[m.status]}{m.status !== 'draft' && <><br />{line(m)}</>}</span>
+                {bin(m)}
+              </div>
+            ))}</div>
+          </section>
+        )}
+        {past.length > 0 && (
+          <section className="group">
+            <h2 className="l">Past</h2>
+            <div>{past.map((m) => <div key={m.id} className="r"><Link to={`/m/${m.id}`} className="cover" aria-label={m.name}>{null}</Link><span className="grow">{m.name}<span className="m">{when(m.startsAt, m.timeZone).split(',')[0]}</span></span>{bin(m)}</div>)}</div>
+          </section>
+        )}
+      </>} end={<AdSlot placement="host_home" show={me.features.ads} />}>
         {!list ? <p className="m" role="status">Loading</p> : lead ? (
           <>
             <div className="title">
@@ -55,26 +77,6 @@ export function Home({ me }: { me: Me }) {
             <button type="button" className="round" aria-label="Not now" onClick={install.dismiss}><Cross /></button>
           </div>
         )}
-        {rest.length > 0 && (
-          <div>
-            {rest.map((m) => (
-              <div key={m.id} className="r">
-                <Link to={`/m/${m.id}`} className="cover" aria-label={m.name}>{null}</Link>
-                <Ring people={m.people} lit={m.going} size={32} stroke={11} />
-                <span className="grow">{m.name}<span className="m">{when(m.startsAt, m.timeZone)}, {line(m).toLowerCase()}</span></span>
-                <span className="m">{STATUS[m.status]}</span>
-                {bin(m)}
-              </div>
-            ))}
-          </div>
-        )}
-        {past.length > 0 && (
-          <section className="group">
-            <h2 className="l">Past</h2>
-            <div>{past.map((m) => <div key={m.id} className="r"><Link to={`/m/${m.id}`} className="cover" aria-label={m.name}>{null}</Link><span className="grow">{m.name}<span className="m">{when(m.startsAt, m.timeZone).split(',')[0]}</span></span>{bin(m)}</div>)}</div>
-          </section>
-        )}
-        <AdSlot placement="host_home" show={me.features.ads} />
       </Deck>
     </>
   );
@@ -146,7 +148,17 @@ export function Create({ me }: { me: Me }) {
   return (
     <>
       <Header back="/" />
-      <Deck name="new">
+      <Deck name="new" side={<>
+        <div className="group">
+          <span className="l">Getting there</span>
+          <Pills label="Getting there" value={mode} onChange={setMode} options={travelOptions(me.features.travel, config?.plans.pro.travel, mode)} />
+          <GuestTravelSwitch on={guestTravel} onChange={setGuestTravel} allowed={!!me.features.guestTravel} offered={!!config?.plans.pro.guestTravel} mode={mode} />
+        </div>
+        <Invitees people={people} onChange={setPeople} most={me.features.groupSize - 1} />
+      </>} end={<>
+        <Oops>{error}</Oops>
+        <Actions><Btn busy={busy} disabled={!ready} onClick={submit}>Create</Btn></Actions>
+      </>}>
         <Field label="Name" value={name} max={LIMITS.meetupName} placeholder="Name it" onChange={setName} big />
         <div className="group">
           <span className="l">When</span>
@@ -165,14 +177,6 @@ export function Create({ me }: { me: Me }) {
           </div>
           <p className="m">{total > 1 ? `Each person picks up to ${halfRoundedUp(total)}.` : 'One option, so no vote.'}</p>
         </div>
-        <div className="group">
-          <span className="l">Getting there</span>
-          <Pills label="Getting there" value={mode} onChange={setMode} options={travelOptions(me.features.travel, config?.plans.pro.travel, mode)} />
-          <GuestTravelSwitch on={guestTravel} onChange={setGuestTravel} allowed={!!me.features.guestTravel} offered={!!config?.plans.pro.guestTravel} mode={mode} />
-        </div>
-        <Invitees people={people} onChange={setPeople} most={me.features.groupSize - 1} />
-        <Oops>{error}</Oops>
-        <Actions><Btn busy={busy} disabled={!ready} onClick={submit}>Create</Btn></Actions>
       </Deck>
     </>
   );
@@ -306,15 +310,17 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
     return (
       <>
         <Header back={base} />
-        <Deck name="person">
-          <Title over={m.name}>{p.name}</Title>
-          <Facts rows={[['Reply', replyOf(p)], ['Food', p.voted ? 'Voted' : p.skipped ? 'Skipped' : 'Not voted yet'], ['Start', p.hasLocation ? 'Shared' : 'Not shared'], m.guestTravel ? ['Travels by', `${travelLabel(p.travel)}${p.travelPicked ? '' : ' (default)'}`] : ['Code', p.claimed ? 'Set' : 'Not joined yet']]} />
+        <Deck name="person" side={<>
           <div>
             {!p.voted && !p.skipped && m.status === 'voting' && <Row title="Skip for this vote" meta={`Carry on without ${p.name}'s food vote.`}><button type="button" className="pill" disabled={busy} onClick={() => call(`/people/${p.id}/skip`)}>Skip</button></Row>}
             {p.claimed && <Row title="New code" meta={`Only if ${p.name} asks. They get a new one next time.`}><button type="button" className="pill" disabled={busy} onClick={async () => (await call(`/people/${p.id}/reset-code`)) && setToast('Code reset')}>Reset</button></Row>}
             <Row title="Take off the list" meta="Their reply, votes and start are deleted."><button type="button" className="pill danger" disabled={busy} onClick={() => run(async () => { setM((await api('DELETE', `/meetups/${id}/people/${p.id}`)).meetup); navigate(base, true); })}>Remove {p.name}</button></Row>
           </div>
+        </>} end={<>
           <Oops>{error}</Oops>
+        </>}>
+          <Title over={m.name}>{p.name}</Title>
+          <Facts rows={[['Reply', replyOf(p)], ['Food', p.voted ? 'Voted' : p.skipped ? 'Skipped' : 'Not voted yet'], ['Start', p.hasLocation ? 'Shared' : 'Not shared'], m.guestTravel ? ['Travels by', `${travelLabel(p.travel)}${p.travelPicked ? '' : ' (default)'}`] : ['Code', p.claimed ? 'Set' : 'Not joined yet']]} />
           {done}
         </Deck>
       </>
@@ -327,11 +333,11 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
     return (
       <>
         <Header back="/" steps={steps} right={edit} />
-        <Deck name="vote">
-          <Title over={m.name} sub={`You go first. Pick up to ${m.maxVotes}.`} side={`${keys.length} of ${m.maxVotes}`}>Your vote</Title>
-          <Plates people={all} onPick={flip} items={m.ballot.map((b: M) => ({ ...b, on: keys.includes(b.key) }))} />
+        <Deck name="vote" side={<Plates people={all} onPick={flip} items={m.ballot.map((b: M) => ({ ...b, on: keys.includes(b.key) }))} />} end={<>
           <Oops>{error}</Oops>
           <Actions><Btn busy={busy} disabled={keys.length === 0} onClick={async () => (await call('/vote', { keys })) && setStep('share')}>Vote</Btn></Actions>
+        </>}>
+          <Title over={m.name} sub={`You go first. Pick up to ${m.maxVotes}.`} side={`${keys.length} of ${m.maxVotes}`}>Your vote</Title>
         </Deck>
       </>
     );
@@ -360,8 +366,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
     return (
       <>
         <Header onBack={() => setStep('')} steps={steps} />
-        <Deck name="set_date">
-          <Title over={m.name} sub={`${m.dateAnswered} of ${all} answered.`}>Set the date</Title>
+        <Deck name="set_date" side={<>
           <div role="radiogroup" aria-label="Date">
             {m.dates.map((d: M) => (
               <button key={d.id} type="button" className="r" style={{ minHeight: 74 }} role="radio" aria-checked={d.id === date.id} onClick={() => setPick(d.id)}>
@@ -372,8 +377,11 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
             ))}
           </div>
           <p className="m">Whoever picked it is marked as going.</p>
+        </>} end={<>
           <Oops>{error}</Oops>
           <Actions><Btn busy={busy} onClick={async () => (await call('/date', { id: date.id })) && setStep('')}>Set {when(date.startsAt, tz).split(',')[0]}</Btn></Actions>
+        </>}>
+          <Title over={m.name} sub={`${m.dateAnswered} of ${all} answered.`}>Set the date</Title>
         </Deck>
       </>
     );
@@ -397,11 +405,13 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
       return (
         <>
           <Header onBack={() => { clear(); setChoice(null); }} steps={steps} />
-          <Deck name={choice.kind}>
-            <Title over={m.name} sub={choice.kind === 'tie' ? 'You decide.' : 'Pick another option.'}>{choice.kind === 'tie' ? "It's a tie" : 'No places nearby'}</Title>
+          <Deck name={choice.kind} side={<>
             <Plates radio people={coming.length} onPick={setPick} items={m.ballot.filter((b: M) => choice.options.includes(b.key)).map((b: M) => ({ ...b, on: pick === b.key, votes: votes(b.key) }))} />
+          </>} end={<>
             <Oops>{error}</Oops>
             <Actions><Btn busy={busy} disabled={!ok} onClick={() => findMiddle({ key: pick, override: choice.kind === 'no_places' })}>{ok ? `Go with ${catName(m, pick)}` : 'Pick one'}</Btn></Actions>
+          </>}>
+            <Title over={m.name} sub={choice.kind === 'tie' ? 'You decide.' : 'Pick another option.'}>{choice.kind === 'tie' ? "It's a tie" : 'No places nearby'}</Title>
           </Deck>
         </>
       );
@@ -413,10 +423,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
     return (
       <>
         <Header back="/" steps={steps} right={edit} />
-        <Deck name="live" map>
-          <Title over={m.name} sub={vote && quiet.length ? `Waiting for ${namesOf(quiet.map((p) => p.name))}.` : most}>{!vote ? `${coming.length - m.counts.noReply} of ${coming.length} replied` : quiet.length ? `${inAlready} of ${coming.length} voted` : "Everyone's in"}</Title>
-          <Crew m={m} base={base} avatar={me.avatar} done={(p) => p.voted || p.skipped} />
-          {!m.hasLocation && !dating && start}
+        <Deck name="live" map side={<>
           <Plates small people={coming.length} items={m.ballot.map((b: M) => ({ ...b, votes: votes(b.key), won: !quiet.length && m.categoryLeaders.includes(b.key) && votes(b.key) > 0 }))} />
           <div>
             {dating && topDate
@@ -426,6 +433,7 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
             {m.hasLocation && <Switch on={m.showOnMap} onChange={(show) => call('/map-visibility', { show })} title="Show me on the map" meta={m.showOnMap ? 'Others see your pin and name' : 'Others see a rough area'} />}
           </div>
           {m.guestTravel && <div className="group"><span className="l">You travel by</span><Pills label="You travel by" value={m.myTravel} onChange={(v: string) => call('/travel', { mode: v })} options={TRAVEL.filter(([v]) => v === 'walk' || me.features.travel.includes(v)).map(([value, label]) => ({ value, label }))} /></div>}
+        </>} end={<>
           {linkRow}
           <Oops>{error}</Oops>
           <Actions>
@@ -436,6 +444,10 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
               </>
             )}
           </Actions>
+        </>}>
+          <Title over={m.name} sub={vote && quiet.length ? `Waiting for ${namesOf(quiet.map((p) => p.name))}.` : most}>{!vote ? `${coming.length - m.counts.noReply} of ${coming.length} replied` : quiet.length ? `${inAlready} of ${coming.length} voted` : "Everyone's in"}</Title>
+          <Crew m={m} base={base} avatar={me.avatar} done={(p) => p.voted || p.skipped} />
+          {!m.hasLocation && !dating && start}
           {done}
         </Deck>
       </>
@@ -455,11 +467,13 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
     return (
       <>
         <Header onBack={() => setStep('')} steps={steps} />
-        <Deck name="own_pick" map>
-          <Title over={m.name} sub="You vote first.">Your pick</Title>
+        <Deck name="own_pick" map side={<>
           <div role="radiogroup" aria-label="Place">{m.places.filter((p: M) => ids.includes(p.id)).map((p: M) => placeRow(p, pick === p.id, () => setPick(p.id), true))}</div>
+        </>} end={<>
           <Oops>{error}</Oops>
           <Actions><Btn busy={busy} disabled={!ids.includes(pick)} onClick={async () => (await call('/shortlist', { ids, hostPick: pick })) && share()}>Vote and share</Btn></Actions>
+        </>}>
+          <Title over={m.name} sub="You vote first.">Your pick</Title>
         </Deck>
       </>
     );
@@ -470,14 +484,16 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
     return (
       <>
         <Header onBack={() => call('/back')} steps={steps} right={edit} />
-        <Deck name="places" map>
-          <Title over={`${m.name}, ${catName(m, m.winner).toLowerCase()}`} sub={`One to lock it in, up to ${m.maxShortlist} for a vote.`} side={`${ids.length} of ${m.maxShortlist}`}>Pick places</Title>
+        <Deck name="places" map side={<>
           <div>{m.places.map((p: M) => placeRow(p, ids.includes(p.id), () => flip(p.id)))}</div>
           <p className="key"><span><b className="you" />You</span><span><b />Longest trip</span></p>
           <Credits places={m.places} />
           <Sponsored placement="shortlist" category={m.winner} show={me.features.ads} />
+        </>} end={<>
           <Oops>{error}</Oops>
           <Actions><Btn busy={busy} disabled={ids.length === 0} onClick={() => (only ? call('/shortlist', { ids }) : setStep('own'))}>{only ? `Lock in ${only.name}` : ids.length ? 'Start the vote' : 'Pick a place'}</Btn></Actions>
+        </>}>
+          <Title over={`${m.name}, ${catName(m, m.winner).toLowerCase()}`} sub={`One to lock it in, up to ${m.maxShortlist} for a vote.`} side={`${ids.length} of ${m.maxShortlist}`}>Pick places</Title>
         </Deck>
       </>
     );
@@ -489,16 +505,18 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
     return (
       <>
         <Header back="/" steps={steps} right={edit} />
-        <Deck name="place_vote" map>
-          <Title over={m.name} sub={`${voted} of ${coming.length} voted.${tie ? " It's a tie, so you pick." : ''}`}>Final vote</Title>
+        <Deck name="place_vote" map side={<>
           <div role="radiogroup" aria-label="Place to lock in">
             {short.map((p) => <Row key={p.id} radio on={finalPick === p.id} onClick={() => setPick(p.id)} lead={<Dot on={finalPick === p.id}>{n(p)}</Dot>} title={p.name} meta={`Up to ${minutes(p.longest)}`}><span className="side">{p.votes} {p.votes === 1 ? 'vote' : 'votes'}</span></Row>)}
           </div>
+          <Credits places={short} />
+        </>} end={<>
           <Crew m={m} base={base} avatar={me.avatar} done={(p) => p.votedPlace} />
           {linkRow}
-          <Credits places={short} />
           <Oops>{error}</Oops>
           <Actions><Btn busy={busy} disabled={!finalPick} onClick={() => call('/lock', { id: finalPick })}>{finalPick ? `Lock in ${short.find((p) => p.id === finalPick)!.name}` : 'Pick a place'}</Btn></Actions>
+        </>}>
+          <Title over={m.name} sub={`${voted} of ${coming.length} voted.${tie ? " It's a tie, so you pick." : ''}`}>Final vote</Title>
           {done}
         </Deck>
       </>
@@ -518,13 +536,15 @@ export function HostMeetup({ me, id, sub, pid, m, setM }: { me: Me; id: string; 
   return (
     <>
       <Header back="/" steps={steps} right={edit} />
-      <Deck name="confirmed" map>
-        <Title size="huge" over={m.status === 'ended' ? `${m.name} has ended` : `${m.name} is on`} sub={place?.address}>{place?.name ?? 'No place'}</Title>
+      <Deck name="confirmed" map side={<>
         <Facts rows={[['When', sched], ['Food', m.winner ? catName(m, m.winner) : 'Not set'], ['Your trip', place?.myMinutes != null ? minutes(place.myMinutes) : 'Not known'], ['Coming', `${m.counts.going} going${m.counts.maybe ? `, ${m.counts.maybe} maybe` : ''}`]]} />
         {m.unseenChanges > 0 && <Row to={`${base}/changes`} title={`${m.unseenChanges} guest ${m.unseenChanges === 1 ? 'change' : 'changes'}`} meta="Since you confirmed"><Chevron /></Row>}
         <Crew m={m} base={base} avatar={me.avatar} done={(p) => p.rsvp === 'going'} />
+      </>} end={<>
         <Oops>{error}</Oops>
         <Actions><Btn onClick={shareThePlan}>Share the plan</Btn>{directions && <a className="btn second" href={directions} target="_blank" rel="noopener noreferrer">Directions</a>}</Actions>
+      </>}>
+        <Title size="huge" over={m.status === 'ended' ? `${m.name} has ended` : `${m.name} is on`} sub={place?.address}>{place?.name ?? 'No place'}</Title>
         {done}
       </Deck>
     </>
@@ -548,10 +568,7 @@ function EditMeetup({ m, base, call, busy, error, pro, features }: { m: M; base:
   return (
     <>
       <Header back={base} />
-      <Deck name="edit">
-        <Field label="Name" value={name} max={LIMITS.meetupName} onChange={setName} big />
-        {m.startsAt && <div className="group"><span className="l">When</span><div className="wraps"><button type="button" className="pill" onClick={() => setPicking(true)}>{describeLocal(start)}</button></div></div>}
-        {dateChanged && <Switch on={clear} onChange={setClear} title="Ask everyone to reply again" meta={clear ? "Everyone's reply will be cleared." : `Replies are kept: ${m.counts.going} going.`} />}
+      <Deck name="edit" side={<>
         {modeOpen && (
           <div className="group">
             <span className="l">Getting there</span>
@@ -562,8 +579,13 @@ function EditMeetup({ m, base, call, busy, error, pro, features }: { m: M; base:
         )}
         {pro && <div className="group"><span className="l">What guests see</span><Pills label="Guest theme" value={theme} onChange={setTheme} options={[{ value: 'pink', label: 'Pink' }, { value: 'gold', label: 'Gold' }]} /></div>}
         <Row to={`${base}/delete`} title="Delete meetup" label="Delete meetup"><Chevron /></Row>
+      </>} end={<>
         <Oops>{error}</Oops>
         <Actions><Btn busy={busy} disabled={!name.trim()} onClick={save}>Save</Btn><Btn kind="second" to={base}>Cancel</Btn></Actions>
+      </>}>
+        <Field label="Name" value={name} max={LIMITS.meetupName} onChange={setName} big />
+        {m.startsAt && <div className="group"><span className="l">When</span><div className="wraps"><button type="button" className="pill" onClick={() => setPicking(true)}>{describeLocal(start)}</button></div></div>}
+        {dateChanged && <Switch on={clear} onChange={setClear} title="Ask everyone to reply again" meta={clear ? "Everyone's reply will be cleared." : `Replies are kept: ${m.counts.going} going.`} />}
       </Deck>
     </>
   );

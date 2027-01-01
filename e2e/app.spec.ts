@@ -417,3 +417,41 @@ test('while the app loads, the page behind the word spans the whole screen', asy
   go();
   await expect(page.getByRole('heading', { name: 'Good fortune, fair walk.' })).toBeVisible();
 });
+
+test('on a desktop the page gets most of the window, in two columns, and the main button needs no scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await signIn(page, `desk-${Date.now()}@example.com`);
+  await tap(page, 'New meetup');
+  await page.getByPlaceholder('Name it').fill('Desk lunch');
+  await addPeople(page, ['Mia', 'Theo']);
+  const box = async (l: ReturnType<typeof page.locator>) => (await l.boundingBox())!;
+  const name = await box(page.getByPlaceholder('Name it')), side = await box(page.getByText("Who's coming"));
+  expect(side.x).toBeGreaterThan(name.x + name.width); // beside the name, not under it
+  await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeInViewport({ ratio: 1 });
+  // The drawn ring stands in the middle of the city's part, so that says where the city begins.
+  const ring = await box(page.locator('.flatring > span'));
+  const middle = ring.x + ring.width / 2;
+  expect((1280 - middle) * 2).toBeLessThan(1280 * 0.4);
+
+  await page.locator('.pill[aria-pressed=true]').first().click();
+  await expect(page.getByRole('button', { name: 'Set', exact: true })).toBeInViewport({ ratio: 1 });
+  expect((await box(page.getByRole('radio', { name: 'Evening' }))).x).toBeGreaterThan((await box(page.getByText('Sun', { exact: true }))).x);
+  await press(page, 'Set');
+
+  // Two at once on Home: the next one leads, whichever was made first.
+  await press(page, 'Create');
+  await expect(page.getByRole('heading', { name: 'Your vote' })).toBeVisible();
+  await page.evaluate(async () => {
+    const at = new Date(Date.now() + 40 * 864e5).toISOString();
+    await fetch('/api/meetups', { method: 'POST', headers: { 'content-type': 'application/json', 'x-zorion': '1' }, body: JSON.stringify({ name: 'Far away', timeZone: 'Asia/Singapore', startsAt: at, dateOptions: [], ballot: [{ key: 'pizza' }], travelMode: 'walk', guestTravel: false, invitees: ['Bo'] }) });
+  });
+  await page.goto(APP);
+  await expect(page.getByRole('heading', { level: 1, name: 'Desk lunch' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Coming up' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Far away', exact: true })).toBeVisible();
+
+  // A narrower window goes back to one column, with the button kept in reach.
+  await page.setViewportSize({ width: 1000, height: 700 });
+  await tap(page, 'New meetup');
+  await expect(page.getByRole('button', { name: 'Create', exact: true })).toBeInViewport({ ratio: 1 });
+});
