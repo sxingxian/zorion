@@ -261,7 +261,7 @@ export function AdSlot({ placement, show }: { placement: string; show: boolean }
 export function ErrorScreen({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
   return <><Brand /><Deck name="error"><div role="alert"><Title size="big" sub={text}>{title}</Title></div>{action && <Actions>{action}</Actions>}</Deck></>;
 }
-export const Loading = () => <><Brand /><p className="deck center" aria-busy="true" style={{ margin: 'auto', fontWeight: 600 }}>Loading</p></>;
+export const Loading = () => <><Brand /><Deck name="loading"><p className="center" aria-busy="true" style={{ fontWeight: 600 }}>Loading</p></Deck></>;
 
 export function Toast({ text, onDone }: { text: string | null; onDone: () => void }) {
   useEffect(() => {

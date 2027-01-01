@@ -404,3 +404,16 @@ test('telegram: a guest and the host connect, and get the same update as email, 
   await expect(updates.filter({ hasText: 'Telegram updates' }).getByRole('button', { name: 'Add' })).toBeVisible();
   await expect(updates.filter({ hasText: 'Email updates' }).getByRole('button', { name: 'Stop' })).toBeVisible();
 });
+
+test('while the app loads, the page behind the word spans the whole screen', async ({ page }) => {
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await page.route('**/api/auth/me', async (r) => { await held; await r.continue(); });
+  await page.goto(APP);
+  await expect(page.getByText('Loading')).toBeVisible();
+  const wide = page.viewportSize()!.width;
+  expect((await page.locator('.deck').boundingBox())!.width).toBe(wide); // the fade is drawn on this, so it must not shrink to the word
+  await page.screenshot({ path: '/tmp/loading.png' });
+  go();
+  await expect(page.getByRole('heading', { name: 'Good fortune, fair walk.' })).toBeVisible();
+});
