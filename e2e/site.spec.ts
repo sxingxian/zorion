@@ -22,16 +22,16 @@ test('landing page: a meetup you can play over the 3D city, plans from the admin
   await page.getByRole('button', { name: 'Ramen' }).click(); // off, so pizza can win
   await page.getByRole('button', { name: 'Pizza' }).click();
   await scene(page, 2);
-  await expect(page.getByText('wins with 3 votes')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText('Pizza wins with 3 votes')).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.lp[data-dark]')).toBeVisible();
 
   await scene(page, 3);
   const walks = page.locator('.lp-walks'), you = page.getByRole('button', { name: 'You: drag' });
-  await expect(walks).toContainText('13 min');
+  await expect(walks).toContainText('12 min');
   await expect(you).toBeVisible({ timeout: 30_000 });
   await you.focus();
   for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
-  await expect(walks).not.toContainText('9 min', { timeout: 30_000 }); // the visitor's own walk changed with their start
+  await expect(walks).not.toContainText('11 min', { timeout: 30_000 }); // the visitor's own walk changed with their start
 
   await scene(page, 4);
   await page.locator('.lp-row').nth(1).click();

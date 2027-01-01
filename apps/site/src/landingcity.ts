@@ -1,5 +1,5 @@
 // The landing page's city: the app's own 3D Singapore (@zorion/city) in daylight and at night, with one camera that
-// follows the scroll. Six made-up friends stand on real streets; their routes and the fair middle are worked out here,
+// follows the scroll. The visitor and their made-up friends stand on real streets; the routes and the fair middle are worked out here,
 // in the browser, and nothing about where a visitor puts them is sent anywhere.
 import * as THREE from 'three';
 import { createRing } from '@zorion/city/ring';
@@ -36,7 +36,7 @@ const TALL: Stop[] = [
   { at: 'home', turn: P + 0.62, up: 0.42, far: 132, y: 8, fx: 0.5, fy: 0.27 },
   { at: 'home', turn: P + 0.16, up: 0.48, far: 132, y: 8, fx: 0.5, fy: 0.25 },
   { at: 'hub', turn: P + 0.3, up: 0.98, far: 720, y: 0, fx: 0.49, fy: 0.3 },
-  { at: 'hub', turn: P + 0.05, up: 0.78, far: 310, y: 0, fx: 0.5, fy: 0.27 },
+  { at: 'hub', turn: P + 0.05, up: 0.78, far: 350, y: 0, fx: 0.47, fy: 0.27 },
   { at: 'spot', turn: P - 0.45, up: 0.34, far: 150, y: 7, fx: 0.5, fy: 0.37 },
   { at: 'home', turn: P + 0.5, up: 0.3, far: 132, y: 8.5, fx: 0.5, fy: 0.21 },
   { at: 'home', turn: P + 0.3, up: 0.09, far: 128, y: 9.5, fx: 0.5, fy: 0.51 },
@@ -155,7 +155,7 @@ export function mount(el: HTMLElement, opts: Options) {
   // ---------- state ----------
   const size = { w: 1, h: 1 };
   let dead = false, raf = 0, last = 0, drawn = 0, ready = false, moved = true, slow = 0, restAt = 0;
-  let goal = 0, p = 0, lit = 0, litGoal = 6, litAt = 0, night = 0, nightGoal = 0, gold = false, column = -1, columnAt = '';
+  let goal = 0, p = 0, lit = 0, litGoal = opts.people.length, litAt = 0, night = 0, nightGoal = 0, gold = false, column = -1, columnAt = '';
   const ringAt: XZ = [...HOME]; let ringSize = 1;
   const target = new THREE.Vector3(), view = new THREE.Spherical(), v = new THREE.Vector3();
   const wide = () => size.w >= 900 && size.w / size.h > 1.05;
@@ -230,7 +230,7 @@ export function mount(el: HTMLElement, opts: Options) {
     const isGold = gold && night > 0.5;
     rings.forEach((r, i) => {
       r.root.visible = !(p > 4.5 && p < 5.5) && (i === 0 || (i === 2) === isGold);
-      r.set(6, lit); r.face(onMap ? 0 : P); r.setPig(!onMap); r.place(ringAt[0], ringAt[1], ringSize); r.sizeColumns(Math.max(0.6, view.radius / 260)); if (r.step(dt)) moved = true;
+      r.set(opts.people.length, lit); r.face(onMap ? 0 : P); r.setPig(!onMap); r.place(ringAt[0], ringAt[1], ringSize); r.sizeColumns(Math.max(0.6, view.radius / 260)); if (r.step(dt)) moved = true;
     });
   }
   function draw(now: number) {
