@@ -173,7 +173,22 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
     return (
       <>
         <Header onBack={() => go('main')} />
-        <Deck name="more">
+        <Deck name="more" side={<>
+          <section className="group"><h2 className="l">Sign-in</h2>
+            <div>
+              <Row title="Password" onClick={() => go('password')}><span className="m">{me.has_password ? 'Change' : 'Add'}</span><Chevron /></Row>
+              <Row title="Two-step" onClick={() => go('two_step')}><span className="m">{me.totp_enabled ? 'On' : 'Off'}</span><Chevron /></Row>
+              {(niko || nikoAsked()) && <Row title="Superior Niko" meta="Linked app" onClick={() => go('niko')}><span className="m">{niko ? 'Linked' : 'Link'}</span><Chevron /></Row>}
+              {install.can && <Row title="Add to home screen" onClick={install.install}><span className="m">Install</span><Chevron /></Row>}
+            </div>
+          </section>
+        </>} end={<>
+          <div className="wraps">
+            <button type="button" className="pill" disabled={busy} onClick={() => run(async () => { await api('POST', '/auth/sign-out'); await refresh(); navigate('/', true); })}>Sign out</button>
+            <a className="pill" href="/api/account/export" download="zorion-data.json">Export my data</a>
+            <button type="button" className="pill danger" onClick={() => go('delete')}>Delete account</button>
+          </div>
+        </>}>
           <Title sub={me.email}>Updates and sign-in</Title>
           <Oops>{error}</Oops>
           <section className="group"><h2 className="l">Updates</h2>
@@ -190,19 +205,6 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
                 ))}
             </div>
           </section>
-          <section className="group"><h2 className="l">Sign-in</h2>
-            <div>
-              <Row title="Password" onClick={() => go('password')}><span className="m">{me.has_password ? 'Change' : 'Add'}</span><Chevron /></Row>
-              <Row title="Two-step" onClick={() => go('two_step')}><span className="m">{me.totp_enabled ? 'On' : 'Off'}</span><Chevron /></Row>
-              {(niko || nikoAsked()) && <Row title="Superior Niko" meta="Linked app" onClick={() => go('niko')}><span className="m">{niko ? 'Linked' : 'Link'}</span><Chevron /></Row>}
-              {install.can && <Row title="Add to home screen" onClick={install.install}><span className="m">Install</span><Chevron /></Row>}
-            </div>
-          </section>
-          <div className="wraps">
-            <button type="button" className="pill" disabled={busy} onClick={() => run(async () => { await api('POST', '/auth/sign-out'); await refresh(); navigate('/', true); })}>Sign out</button>
-            <a className="pill" href="/api/account/export" download="zorion-data.json">Export my data</a>
-            <button type="button" className="pill danger" onClick={() => go('delete')}>Delete account</button>
-          </div>
           {told}
         </Deck>
       </>
@@ -211,19 +213,7 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
   return (
     <>
       <Header back="/" />
-      <Deck name="account">
-        <Title side={<span className="m">Guests see it too</span>}>Your pig</Title>
-        <div className="pigs" role="radiogroup" aria-label="Your pig">
-          {AVATARS.map((k) => {
-            const locked = PRO_AVATARS.includes(k) && !gold;
-            return (
-              <button key={k} type="button" className="pigbtn" role="radio" aria-checked={me.avatar === k} aria-label={`${AVATAR_NAMES[k]}${locked ? ' (Pro)' : ''}`} disabled={busy} onClick={() => (locked ? openPro() : patch({ avatar: k }))}>
-                <Pig avatar={k} size={56} motion={me.avatar === k ? 'wiggle' : 'none'} />{locked && <span className="tag">Pro</span>}
-              </button>
-            );
-          })}
-        </div>
-        <Oops>{error}</Oops>
+      <Deck name="account" side={<>
         <div>
           {editingName ? (
             <form className="r inline" style={{ paddingBottom: 12 }} onSubmit={async (e) => { e.preventDefault(); if (name.trim() && (await patch({ displayName: name }))) { setEditingName(false); setToast('Name saved'); } }}>
@@ -238,6 +228,19 @@ export function Account({ me, modeChoice, setMode }: { me: Me; modeChoice: ModeC
           </Row>
           <Row title="Updates and sign-in" meta="Email, Telegram, password, sign out" onClick={more}><Chevron /></Row>
         </div>
+      </>}>
+        <Title side={<span className="m">Guests see it too</span>}>Your pig</Title>
+        <div className="pigs" role="radiogroup" aria-label="Your pig">
+          {AVATARS.map((k) => {
+            const locked = PRO_AVATARS.includes(k) && !gold;
+            return (
+              <button key={k} type="button" className="pigbtn" role="radio" aria-checked={me.avatar === k} aria-label={`${AVATAR_NAMES[k]}${locked ? ' (Pro)' : ''}`} disabled={busy} onClick={() => (locked ? openPro() : patch({ avatar: k }))}>
+                <Pig avatar={k} size={56} motion={me.avatar === k ? 'wiggle' : 'none'} />{locked && <span className="tag">Pro</span>}
+              </button>
+            );
+          })}
+        </div>
+        <Oops>{error}</Oops>
         {told}
       </Deck>
     </>

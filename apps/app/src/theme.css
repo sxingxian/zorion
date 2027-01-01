@@ -88,14 +88,40 @@ svg { flex: none; }
 .deck-in { width: 100%; max-width: 620px; margin: 0 auto; padding: 0 20px calc(24px + var(--safe)); display: flex; flex-direction: column; gap: 18px; pointer-events: auto; animation: in 0.32s var(--ease); }
 .actions { position: sticky; bottom: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 10px; margin: 0 -20px calc(-24px - var(--safe)); padding: 16px 20px calc(24px + var(--safe)); background: linear-gradient(var(--bg0), var(--bg) 14px); }
 .actions:empty { display: none; }
+.main, .aside, .end { display: contents; }
+.wideonly { display: none; }
+/* A wide window: the page takes most of it and the city keeps the last third. Titles always start at the same height. */
 @media (min-width: 900px) {
-  .head { padding: 20px 32px 0; }
-  .page { width: 500px; padding: 104px 0 40px; }
-  .deck, .deck.map { margin: auto 0; padding: 0; }
-  .deck::before, .deck.map::before { position: fixed; inset: 0 auto 0 0; width: 720px; background: linear-gradient(90deg, var(--bg) 55%, var(--bg0)); }
-  .deck-in { padding: 0 32px; }
-  .actions { position: static; margin: 0; padding: 0; background: none; }
+  .app { --page: 58vw; --edge: clamp(32px, 3.4vw, 72px); --cols: clamp(40px, 4vw, 88px); }
+  .head { width: var(--page); right: auto; padding: 24px 0 0 var(--edge); justify-content: flex-start; }
+  .head::before { inset: 0 0 -24px; background: linear-gradient(var(--bg) 70%, var(--bg0)); }
+  .head .gap44 { display: none; }
+  .head > :last-child:not(.brand, .steps):not(:first-child) { margin-left: auto; }
+  .page { width: var(--page); padding: clamp(104px, 20vh, 280px) 0 48px var(--edge); }
+  .deck, .deck.map { margin: 0; padding: 0; }
+  .deck::before, .deck.map::before { position: fixed; inset: 0 auto 0 0; width: 72vw; background: linear-gradient(90deg, var(--bg) 84%, var(--bg0)); }
+  .deck-in { max-width: none; margin: 0; padding: 0; gap: 24px; }
+  .deck-in > :not(.main, .aside, .end, svg), .deck-in > :is(.main, .aside, .end) > * { width: 100%; max-width: 560px; }
+  .deck-in > svg { margin: 0 !important; } /* the QR code: in line with the words, not in the middle of the page */
+  .title:has(.hero) { max-width: none; }
+  .actions { margin: 0; padding: 14px 0 20px; }
+  .layer.flat { box-shadow: 0 0 48px 48px #ececf0; }
   .city-credit, .deck.map .city-credit { position: fixed; top: auto; bottom: 14px; }
+}
+/* Two columns: what this is and what to do next on the left; what to pick or read beside it. */
+@media (min-width: 1200px) {
+  .deck-in.two { display: grid; grid-template: 'main side' auto 'end side' 1fr / minmax(0, 1fr) minmax(0, 1fr); gap: 28px var(--cols); align-items: start; }
+  .two > .main, .two > .aside, .two > .end { display: flex; flex-direction: column; gap: 24px; min-width: 0; max-width: none; }
+  .two > :is(.main, .aside, .end) > * { max-width: none; }
+  .two > .main { grid-area: main; } .two > .aside { grid-area: side; } .two > .end { grid-area: end; }
+  .two > .end:empty { display: none; }
+  .two .actions { position: static; padding: 0; background: none; }
+  .two .wideonly { display: block; }
+  .two .crew { --each: 44px; }
+  .two .btn.fill { padding: 0 8px; font-size: 16px; }
+  .steps { flex: none; width: calc(50% - var(--edge) / 2 - var(--cols) / 2 - 58px); max-width: none; margin-left: auto; }
+  .steps + * { margin-left: 0 !important; }
+  .steps + span { width: 44px; }
 }
 
 /* ---------- type ---------- */
@@ -104,7 +130,7 @@ svg { flex: none; }
 .t.huge { font-size: 68px; }
 .t.hero { font-size: 58px; }
 .t.wide { font-stretch: 100%; }
-@media (min-width: 900px) { .t.hero { font-size: 80px; } }
+@media (min-width: 900px) { .t { font-size: clamp(52px, 4.6vw, 84px); } .t.big { font-size: clamp(60px, 5.6vw, 100px); } .t.huge { font-size: clamp(68px, 6.6vw, 120px); } .t.hero { font-size: clamp(84px, 8.6vw, 168px); } .deck-in.two .t.hero { font-size: clamp(60px, 5.4vw, 104px); } .input.name { height: 76px; font-size: clamp(44px, 3.8vw, 64px); } .dt button { font-size: clamp(52px, 4.6vw, 84px); } .aside .plates:not(.small) { gap: 32px 16px; } .aside .plates:not(.small) .ringed { width: min(100%, 148px) !important; height: auto !important; aspect-ratio: 1; } .aside .plates:not(.small) svg:not(.ring) { width: 44px; height: 44px; } }
 @media (max-width: 389px) { .actions .btn.second { flex-grow: 1; } }
 @media (max-width: 359px) { .head { gap: 6px; padding-inline: 12px; } .steps li { font-size: 11px; } .t { font-size: 38px; } .t.big, .t.hero { font-size: 48px; } .t.huge { font-size: 54px; } }
 .m { color: var(--mut); font-size: 15px; line-height: 1.4; }

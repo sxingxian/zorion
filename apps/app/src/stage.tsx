@@ -44,7 +44,7 @@ export function MapCredit() {
 }
 
 export const WIDE = 900;
-const HEAD = 72, COLUMN = 580; // the text column is 500 wide and fades out past that
+const HEAD = 72, PAGE = 0.63; // on a wide window the page takes this much of it, and the city the rest
 function useWindow() {
   const [s, set] = useState({ w: window.innerWidth, h: window.innerHeight });
   useEffect(() => {
@@ -70,7 +70,7 @@ export function Stage() {
   const { scene, look, top } = useStage();
   const { w, h } = useWindow();
   const wide = w >= WIDE;
-  const room: Room = useMemo(() => (wide ? { x: COLUMN, y: HEAD, w: w - COLUMN, h: h - HEAD - 40 } : { x: 0, y: HEAD, w, h: Math.max(84, Math.min(top || h * 0.5, h) - HEAD - 12) }), [wide, w, h, top]);
+  const room: Room = useMemo(() => (wide ? { x: Math.round(w * PAGE) + 20, y: HEAD, w: Math.round(w * (1 - PAGE)) - 20, h: h - HEAD - 40 } : { x: 0, y: HEAD, w, h: Math.max(84, Math.min(top || h * 0.5, h) - HEAD - 12) }), [wide, w, h, top]);
   return (
     <Look.Provider value={look}>
       <div className="stage" data-theme={look.theme} data-mode={look.mode} style={{ '--room-end': `${Math.max(0, h - room.y - room.h)}px` } as React.CSSProperties}>

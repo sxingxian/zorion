@@ -84,9 +84,11 @@ export function Header({ back, onBack, steps, right, pig }: { back?: string; onB
 
 /**
  * The content of a screen. `name` says which screen it is: a new one starts at the top and eases in.
+ * A wide window has two columns: the children (what this is) with `end` (what to do next) under them, and `side`
+ * (what to pick or read) beside both. Anywhere narrower they follow one another: children, side, end.
  * `map` leaves more of the city showing, for screens about where people are.
  */
-export function Deck({ name, map, children }: { name: string; map?: boolean; children: ReactNode }) {
+export function Deck({ name, map, side, end, children }: { name: string; map?: boolean; side?: ReactNode; end?: ReactNode; children: ReactNode }) {
   const el = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
@@ -97,7 +99,7 @@ export function Deck({ name, map, children }: { name: string; map?: boolean; chi
     watch.observe(document.documentElement);
     return () => watch.disconnect();
   }, [name]);
-  return <main className={`deck ${map ? 'map' : ''}`}><div ref={el} key={name} className="deck-in">{children}</div><MapCredit /></main>;
+  return <main className={`deck ${map ? 'map' : ''}`}><div ref={el} key={name} className={`deck-in ${side ? 'two' : ''}`}>{side ? <><div className="main">{children}</div><div className="aside">{side}</div><div className="end">{end}</div></> : <>{children}{end}</>}</div><MapCredit /></main>;
 }
 
 /** The big words at the top of a deck. `over` is the line above (which meetup this is), `sub` the line below. */
