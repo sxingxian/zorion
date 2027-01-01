@@ -10,13 +10,13 @@ import './landing.css';
 // that can't draw it, each scene shows a picture of itself (stills/, made by scripts/landing-stills.mjs).
 
 const FOOD = [['ramen', 'Ramen'], ['izakaya', 'Izakaya'], ['pizza', 'Pizza'], ['tacos', 'Tacos'], ['cocktail', 'Cocktails'], ['bar', 'Bar']] as const;
-/** What five made-up friends vote for; the first vote is the visitor's own. */
-const VOTES = [['ramen', 'pizza'], ['ramen', 'tacos'], ['izakaya', 'cocktail'], ['ramen'], ['pizza', 'bar']];
-/** Where everyone starts, in tens of metres from Kampong Glam. The visitor comes first. */
-const PEOPLE = [['You', -62, -34], ['Mia', 52, -44], ['Theo', -66, 34], ['Jun', -14, 84], ['Ana', 64, 22], ['Kai', -8, -66]] as const;
+/** What the made-up friends vote for; the first vote is the visitor's own. */
+const VOTES = [['ramen', 'pizza'], ['ramen', 'tacos', 'cocktail'], ['izakaya', 'pizza', 'bar']];
+/** Where everyone starts, in tens of metres from Kampong Glam. The visitor comes first. Four, as many as a Free meetup holds (Plans, 1 Jan 2027). */
+const PEOPLE = [['You', -62, -34], ['Mia', 52, -44], ['Jun', -14, 84], ['Ana', 64, 22]] as const;
 const CREW: Options['people'] = PEOPLE.map(([, dx, dz]) => ({ dx, dz }));
 /** What the city works out for those starts, shown until it has loaded. */
-const PLAN: Plan = { longest: 13, you: 9, places: [[0, 'Lucky Trotter', 11, 15], [1, 'Midnight Oven', 9, 16], [4, 'Star Table', 6, 16], [2, 'Pink Hat Kitchen', 10, 17], [3, 'Fair Middle', 13, 17]].map(([id, name, you, longest]) => ({ id, name, you, longest }) as Plan['places'][number]) };
+const PLAN: Plan = { longest: 12, you: 11, places: [[0, 'Lucky Trotter', 11, 13], [1, 'Midnight Oven', 9, 13], [3, 'Fair Middle', 13, 14], [6, 'Poetry Corner', 12, 16], [4, 'Star Table', 6, 16]].map(([id, name, you, longest]) => ({ id, name, you, longest }) as Plan['places'][number]) };
 const STEPS = [['Invite', 1], ['Food', 2], ['Place', 3], ['Confirmed', 5]] as const;
 const STEP_AT = [-1, 0, 1, 2, 2, 3, 4, 4];
 const LAST = 7;
@@ -28,7 +28,7 @@ const still = (name: string) => STILLS[`./stills/${name}.webp`];
 /** Which part of a wide picture to keep when the window is narrower, in %: where its ring or map is. */
 const KEEP = [50, 69, 69, 67, 68, 69, 25, 50];
 
-const SEG = (2 * Math.PI * 35) / 6;
+const SEG = (2 * Math.PI * 35) / PEOPLE.length;
 const dash = (n: number) => `${`${SEG - 5} 5 `.repeat(n)}0 300`;
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 const draw = (inner: string, viewBox: string, w: number, h = w) => <svg viewBox={viewBox} width={w} height={h} aria-hidden="true" dangerouslySetInnerHTML={{ __html: inner }} />;
@@ -265,9 +265,9 @@ export function Landing() {
           <p className="lp-p">They tap their name and vote in the browser. No account, no app.</p>
           <div className="lp-plates">{FOOD.map(([k, name]) => {
             const n = count(k, voted - 1);
-            return <div key={k} className={`lp-plate${all && k === winKey ? ' won' : ''}`}><span className="lp-rim"><svg viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="35" strokeDasharray={dash(6)} /><circle cx="38" cy="38" r="35" strokeDasharray={dash(n)} /></svg><span>{icon(k)}</span></span><span>{name} <b>{n}</b></span></div>;
+            return <div key={k} className={`lp-plate${all && k === winKey ? ' won' : ''}`}><span className="lp-rim"><svg viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="35" strokeDasharray={dash(PEOPLE.length)} /><circle cx="38" cy="38" r="35" strokeDasharray={dash(n)} /></svg><span>{icon(k)}</span></span><span>{name} <b>{n}</b></span></div>;
           })}</div>
-          <p className="lp-p lp-status" role="status">{all ? `${winName} wins with ${count(winKey)} votes.` : `${voted} of 6 voted`}</p>
+          <p className="lp-p lp-status" role="status">{all ? `${winName} wins with ${count(winKey)} votes.` : `${voted} of ${PEOPLE.length} voted`}</p>
         </div></section>
 
         <section className="lp-scene"><div className="lp-col">
