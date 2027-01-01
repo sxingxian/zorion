@@ -1,34 +1,65 @@
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { ADMIN_KEY } from './playwright.config';
 import { SITE, expectRoomBetween, signIn, tap, totp } from './helpers';
 
 test.use({ viewport: { width: 1280, height: 800 } });
 
-test('landing page: headline, the 3D map where routes meet, plans from the admin, and no page errors', async ({ page }) => {
-  const errors: string[] = [];
+const scene = (page: Page, n: number) => page.evaluate((i) => window.scrollTo(0, document.querySelectorAll<HTMLElement>('.lp-scene')[i]!.offsetTop), n);
+
+test('landing page: a meetup you can play over the 3D city, plans from the admin, and no page errors', async ({ page }) => {
+  test.setTimeout(240_000); // the test machine draws the city in software
+  const errors: string[] = [], outside: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e)));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('request', (r) => { if (!/^(http:\/\/localhost|data:|blob:)/.test(r.url())) outside.push(r.url()); });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto(SITE);
   await expect(page.getByRole('heading', { level: 1, name: 'Meet in the middle.' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Start a meetup, free' }).first()).toHaveAttribute('href', 'http://localhost:5173');
-  await expect(page.locator('.lp-hero.is3d .lp-city canvas')).toBeVisible({ timeout: 15_000 }); // the 3D city replaced the drawn map
-  await expect(page.getByRole('heading', { name: 'Zorion finds the fair middle.' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Start a meetup' }).last()).toHaveAttribute('href', 'http://localhost:5173');
+  await expect(page.locator('.lp[data-view=live] .lp-stage [role=img] canvas')).toBeVisible({ timeout: 120_000 }); // the city has taken over from the picture
+
+  await page.getByRole('button', { name: 'Try it here' }).click();
+  await page.getByRole('button', { name: 'Ramen' }).click(); // off, so pizza can win
+  await page.getByRole('button', { name: 'Pizza' }).click();
+  await scene(page, 2);
+  await expect(page.getByText('wins with 3 votes')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.lp[data-dark]')).toBeVisible();
+
+  await scene(page, 3);
+  const walks = page.locator('.lp-walks'), you = page.getByRole('button', { name: 'You: drag' });
+  await expect(walks).toContainText('13 min');
+  await expect(you).toBeVisible({ timeout: 30_000 });
+  await you.focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
+  await expect(walks).not.toContainText('9 min', { timeout: 30_000 }); // the visitor's own walk changed with their start
+
+  await scene(page, 4);
+  await page.locator('.lp-row').nth(1).click();
+  const place = await page.locator('.lp-row').nth(1).locator('span').nth(1).innerText();
+  await expect(page.locator('.lp-facts')).toContainText(place);
+
   await expect(page.locator('.lp-table')).toContainText('Up to 30');
   await expect(page.locator('ins.adsbygoogle')).toHaveCount(0); // no Google ads on the landing page
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   expect(errors).toEqual([]);
+  expect(outside).toEqual([]); // the city comes from this site, and where friends are put goes nowhere
 });
 
-test('landing page on a phone shows the map under the words, and with reduced motion loads no animation code', async ({ browser }) => {
+test('landing page on a phone without 3D: each scene shows its picture, and nothing heavy is loaded', async ({ browser }) => {
   const page = await (await browser.newContext({ reducedMotion: 'reduce', viewport: { width: 390, height: 844 } })).newPage();
-  const scripts: string[] = [];
-  page.on('request', (r) => { if (r.resourceType() === 'script') scripts.push(r.url()); });
+  await page.addInitScript(() => { const get = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, kind: string, ...more: unknown[]) { return /webgl/.test(kind) ? null : (get as (...a: unknown[]) => unknown).call(this, kind, ...more); } as typeof get; });
+  const loaded: string[] = [];
+  page.on('request', (r) => loaded.push(r.url()));
   await page.goto(SITE);
-  await page.waitForTimeout(1500);
-  await expect(page.locator('.lp-hero-mobile .lp-plan')).toBeVisible(); // the drawn plan of the same city
-  await expect(page.locator('.lp-city canvas')).toHaveCount(0);
-  await expect(page.locator('.lp-hero-map')).toBeHidden();
+  await expect(page.locator('.lp[data-view=pictures]')).toBeVisible();
+  await scene(page, 3);
+  await expect(page.getByRole('heading', { name: 'Zorion finds the fair middle.' })).toBeVisible();
+  await expect(page.getByText('Drag anyone')).toHaveCount(0); // nothing to drag in a picture
+  const shown = page.locator('.lp-stage picture img').last();
+  await expect(shown).toBeVisible();
+  await expect.poll(() => shown.evaluate((n: HTMLImageElement) => n.complete && n.naturalWidth)).toBeGreaterThan(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
-  expect(scripts.some((u) => /gsap|lenis|hero3d/.test(u))).toBe(false);
+  expect(loaded.filter((u) => /lenis|landingcity|\.zct/.test(u))).toEqual([]);
 });
 
 test('a missing page on the site shows Zorion\'s own page', async ({ page }) => {
@@ -45,7 +76,7 @@ test('privacy and terms pages say what the app does', async ({ page }) => {
   await page.getByRole('navigation', { name: 'Legal' }).getByRole('link', { name: 'Terms' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Terms' })).toBeVisible();
   await page.goto(SITE);
-  await expect(page.locator('.lp-close a[href="/privacy"]')).toBeVisible();
+  await expect(page.locator('nav.lp-foot a[href="/privacy"]')).toBeVisible();
 });
 
 test('admin: password, then authenticator; a setting change lands in the audit log', async ({ page }) => {

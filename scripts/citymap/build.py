@@ -31,7 +31,7 @@ from shapely.strtree import STRtree
 
 SRC = sys.argv[1]
 OUT = os.path.join(os.path.dirname(__file__), '../../apps/app/public/city/v1')
-LNG0, LAT0 = 103.83, 1.335  # must match apps/app/src/city/tile.ts
+LNG0, LAT0 = 103.83, 1.335  # must match packages/city/src/tile.ts
 KX, KY = 111320 * math.cos(math.radians(LAT0)), 110574
 TILE, STEP = 1000, 0.2  # metres
 HALF_X, HALF_Z = 32000, 20000  # what the overview picture covers

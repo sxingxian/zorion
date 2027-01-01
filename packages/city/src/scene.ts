@@ -158,6 +158,9 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${dark ? 'totalEmissiveRadiance+=vec3(.30,.20,.08)*smoothstep(.25,-.6,vY)*.55;' : ''}`);
   };
 
+  // Day and night patch the same shaders differently. Three.js tells patches apart by their source, which is the same, so name them.
+  for (const m of [seaMat, farMat, roadMat, wallMat, treeMat]) { const patch = m.onBeforeCompile.toString(); m.customProgramCacheKey = () => `${dark}${patch}`; }
+
   const PX = 512; // one tile's ground picture: 2 m to a pixel
   const at = (v: number) => ((v + TILE / 2) / TILE) * PX;
   const canvas = (size: number) => { const c = document.createElement('canvas'); c.width = c.height = size; return c; };
@@ -301,6 +304,8 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
     return mesh;
   }
 
+  const col = new THREE.Color();
+  const leaf = (v: number) => (dark ? col.setRGB(0.1 + v * 0.05, 0.17 + v * 0.07, 0.09 + v * 0.03) : col.setRGB(0.13 + v * 0.11, 0.26 + v * 0.12, 0.08 + v * 0.05));
   /** Trees stand along streets and on open ground, wherever the map has nothing else. */
   function trees(t: CityTile, seed: number) {
     const r = random(seed), g = mask;
@@ -334,11 +339,11 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
       if (r() < (wild ? 0.75 : 0.35) && clear(a, b, 0.9)) spots.push([a, b, wild ? 0.5 + r() * 0.4 : 0.34 + r() * 0.24]);
     }
     if (spots.length > 1400) { spots.sort((a, b) => zh(a) - zh(b)); spots.length = 1400; }
-    const mesh = new THREE.InstancedMesh(crown, treeMat, spots.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), col = new THREE.Color();
+    const mesh = new THREE.InstancedMesh(crown, treeMat, spots.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
     spots.forEach(([x, z, s], i) => {
       const v = r();
       mesh.setMatrixAt(i, m.compose(v1.set(x, s * 1.3, z), q.setFromAxisAngle(up, v * 6), v2.set(s * (0.9 + v * 0.3), s, s * (1.2 - v * 0.3))));
-      mesh.setColorAt(i, dark ? col.setRGB(0.1 + v * 0.05, 0.17 + v * 0.07, 0.09 + v * 0.03) : col.setRGB(0.13 + v * 0.11, 0.26 + v * 0.12, 0.08 + v * 0.05));
+      mesh.setColorAt(i, leaf(v));
     });
     mesh.castShadow = mesh.receiveShadow = true;
     return mesh;
@@ -382,12 +387,25 @@ export function createWorld(renderer: THREE.WebGLRenderer, dark: boolean) {
 
   return {
     scene,
+    sky,
     time,
+    exposure: look.exposure,
     /** The picture of the whole island, once it has loaded. */
     setIsland(map: THREE.Texture) { farMat.map = map; if (dark) farMat.emissiveMap = map; farMat.needsUpdate = true; island.visible = true; },
-    /** A tile, centred on (0, 0), ready to be placed. Trees come separately because they're only drawn nearby. */
-    build(t: CityTile, seed: number): TileModel {
-      const group = new THREE.Group(), floor = ground(t, seed), roads = streets(t, seed + 1), blocks = buildings(t.buildings, seed + 2), green = trees(t, seed + 3);
+    /** A tile, centred on (0, 0), ready to be placed. Trees come separately because they're only drawn nearby.
+        `twin` is the same tile in the other light: its shapes are shared, so a page with both holds them once. */
+    build(t: CityTile, seed: number, twin?: TileModel): TileModel {
+      const group = new THREE.Group(), floor = ground(t, seed);
+      let roads: THREE.Mesh, blocks: THREE.Mesh, green: THREE.InstancedMesh;
+      if (twin) {
+        [roads, blocks] = [[1, roadMat], [2, wallMat]].map(([i, m]) => new THREE.Mesh((twin.group.children[i as number] as THREE.Mesh).geometry, m as THREE.Material)) as [THREE.Mesh, THREE.Mesh];
+        roads.receiveShadow = blocks.receiveShadow = blocks.castShadow = true;
+        green = new THREE.InstancedMesh(crown, treeMat, twin.trees.count);
+        green.instanceMatrix = twin.trees.instanceMatrix;
+        const r = random(seed + 3);
+        for (let i = 0; i < green.count; i++) green.setColorAt(i, leaf(r()));
+        green.castShadow = green.receiveShadow = true;
+      } else [roads, blocks, green] = [streets(t, seed + 1), buildings(t.buildings, seed + 2), trees(t, seed + 3)];
       group.add(floor.mesh, roads, blocks, green);
       return { group, trees: green, dispose() { floor.free(); roads.geometry.dispose(); blocks.geometry.dispose(); green.dispose(); } };
     },

@@ -1,0 +1,18 @@
+{
+  "name": "@zorion/city",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./tile": "./src/tile.ts",
+    "./scene": "./src/scene.ts",
+    "./ring": "./src/ring.ts"
+  },
+  "dependencies": {
+    "@zorion/core": "*",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0"
+  }
+}

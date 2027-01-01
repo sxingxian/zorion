@@ -68,3 +68,18 @@ export function tileCentre(name: string): XZ {
   const [i, j] = name.split('_').map(Number) as [number, number];
   return [(i + 0.5) * TILE, (j + 0.5) * TILE];
 }
+
+/** Fetches and unpacks one tile. */
+export async function loadTile(url: string, signal: AbortSignal): Promise<CityTile> {
+  const r = await fetch(url, { signal });
+  if (!r.ok || !r.body) throw new Error(`map tile: ${r.status}`);
+  return decodeTile(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+}
+
+/** Whether this device can draw the city: WebGL 2, built-in gzip (Safari 16.4 and later), and no request to save data. */
+export const canDraw = (): boolean => {
+  if (typeof DecompressionStream === 'undefined' || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return false;
+  const gl = document.createElement('canvas').getContext('webgl2');
+  gl?.getExtension('WEBGL_lose_context')?.loseContext();
+  return !!gl;
+};
