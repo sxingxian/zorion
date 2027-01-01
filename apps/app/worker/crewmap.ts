@@ -58,9 +58,9 @@ export function crewPeople(L: Loaded, me: Row | null): CrewPerson[] {
   return out;
 }
 
-/** Where the routes go: the chosen place once confirmed, else the middle. */
+/** Where the routes go: the chosen place once confirmed (and after it has ended), else the middle. */
 export function destination(L: Loaded): { key: string; at: Point } | null {
-  if (L.m.status === 'confirmed' && L.m.chosen_place) {
+  if ((L.m.status === 'confirmed' || L.m.status === 'ended') && L.m.chosen_place) {
     const pl = L.places.find((p) => p.id === L.m.chosen_place);
     if (pl) return { key: `place:${pl.id}`, at: { lat: Number(pl.lat), lng: Number(pl.lng) } };
   }
@@ -187,7 +187,9 @@ export async function mapView(deps: Deps, L: Loaded, me: Row | null, places: Row
   const people = crewPeople(L, me);
   const dest = destination(L);
   const routes = await crewRoutes(deps, L, people, dest);
-  const centre = dest?.at ?? (me && me.lat !== null ? { lat: Number(me.lat), lng: Number(me.lng) } : people[0] ? { lat: people[0].lat, lng: people[0].lng } : null);
+  // Starts are erased when a meetup ends, so its places then say where it was. Without that, the app would take it for one abroad.
+  const near = me && me.lat !== null ? me : people[0] ?? places[0];
+  const centre = dest?.at ?? (near ? { lat: Number(near.lat), lng: Number(near.lng) } : null);
   // Your own marker is your pig: the host's chosen pig, or the plain pig for a guest (guests have no account).
   const avatar = me?.is_host ? String((await deps.db.query('select avatar from users where id = $1', [L.m.host_id]))[0]?.avatar ?? 'chef') : 'plain';
   const icon = L.m.winning_category ? (L.cats.find((cat) => cat.key === L.m.winning_category)?.icon as string | undefined) ?? null : null;
