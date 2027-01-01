@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_MAP_SETTINGS, TILE_SOURCES, tidyMapSettings } from '@zorion/core';
 import { TILE, type XZ, decodeTile, tileCentre, tilesUnder, toXZ } from './tile';
 
-const dir = fileURLToPath(new URL('../../public/city/v1/', import.meta.url));
+const dir = fileURLToPath(new URL('../../../apps/app/public/city/v1/', import.meta.url));
 const open = (name: string) => { const b = gunzipSync(readFileSync(`${dir}${name}.zct`)); return decodeTile(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer); };
 const names = (JSON.parse(readFileSync(`${dir}index.json`, 'utf8')) as { tiles: string[] }).tiles;
 const nameAt = (lng: number, lat: number) => toXZ(lng, lat).map((v) => Math.floor(v / TILE)).join('_');

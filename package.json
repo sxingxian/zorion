@@ -10,7 +10,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "typecheck": "tsc -p packages/core && tsc -p packages/db && tsc -p apps/app && tsc -p apps/site",
+    "typecheck": "tsc -p packages/core && tsc -p packages/db && tsc -p packages/city && tsc -p apps/app && tsc -p apps/site",
     "test": "vitest run",
     "build": "npm run build -w @zorion/app && npm run build -w @zorion/site",
     "migrate": "node packages/db/migrate.mjs",

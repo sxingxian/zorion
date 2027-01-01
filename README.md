@@ -6,6 +6,7 @@ Plan a meetup your whole crew can walk to. The host puts food on the ballot, the
 |---|---|---|
 | App (PWA) | zorionapp.midnightpoetry.studio | `apps/app` |
 | Landing page and admin portal | zorion.midnightpoetry.studio | `apps/site` |
+| The 3D city | shared | `packages/city` |
 | Rules engine | shared | `packages/core` |
 | Database schema | Neon Postgres | `packages/db` |
 

@@ -5,9 +5,9 @@ import * as THREE from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import type { MapSettings } from '@zorion/core';
 import { type MapData, type Mark, framed, marks, reducedMotion } from '../mapmarks';
-import { createRing } from './ring';
-import { type TileModel, createWorld } from './scene';
-import { HALF, type XZ, decodeTile, tileCentre, tilesUnder, toXZ } from './tile';
+import { createRing } from '@zorion/city/ring';
+import { type TileModel, createWorld } from '@zorion/city/scene';
+import { HALF, type XZ, loadTile, tileCentre, tilesUnder, toXZ } from '@zorion/city/tile';
 
 const FILES = '/city/v1';
 const PITCH = (55 * Math.PI) / 180; // from straight down, as in map3d.ts
@@ -29,19 +29,7 @@ const VIEWS: Record<View, { turn: number; up: number; far: number; y: number }> 
 let list: Promise<ReadonlySet<string>> | undefined;
 const tileList = () => (list ??= fetch(`${FILES}/index.json`).then((r) => (r.ok ? (r.json() as Promise<{ tiles: string[] }>) : Promise.reject(new Error(`map list: ${r.status}`)))).then((j) => new Set(j.tiles)).catch((e: unknown) => { list = undefined; throw e; }));
 
-async function loadTile(name: string, signal: AbortSignal) {
-  const r = await fetch(`${FILES}/${name}.zct`, { signal });
-  if (!r.ok || !r.body) throw new Error(`map tile: ${r.status}`);
-  return decodeTile(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
-}
-
-/** Whether this device can draw it: WebGL 2, built-in gzip (Safari 16.4 and later), and no request to save data. */
-export const canDraw = (): boolean => {
-  if (typeof DecompressionStream === 'undefined' || (navigator as { connection?: { saveData?: boolean } }).connection?.saveData) return false;
-  const gl = document.createElement('canvas').getContext('webgl2');
-  gl?.getExtension('WEBGL_lose_context')?.loseContext();
-  return !!gl;
-};
+export { canDraw } from '@zorion/city/tile';
 
 /** The part of the screen that nothing covers, in pixels. */
 export interface Room { x: number; y: number; w: number; h: number }
@@ -286,7 +274,7 @@ export function createCity(container: HTMLElement, first: Shot, settings: MapSet
       const slot: { model?: TileModel; rise: number } = { rise: still ? 1 : 0 };
       tiles.set(name, slot);
       loading++;
-      loadTile(name, stop.signal).then((t) => {
+      loadTile(`${FILES}/${name}.zct`, stop.signal).then((t) => {
         queue.push(() => {
           if (dead || tiles.get(name) !== slot) return;
           const [x, z] = tileCentre(name);

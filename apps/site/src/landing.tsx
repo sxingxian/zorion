@@ -1,247 +1,315 @@
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
-import { CityPlan } from './cityplan';
-import { ART, DEFAULT_PLANS, ICONS, type Plans, TRAVEL_LABEL, formatPrice } from '@zorion/core';
+import { type CSSProperties, type KeyboardEvent, type PointerEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type Lenis from 'lenis';
+import { canDraw } from '@zorion/city/tile';
+import { ART, AVATAR_ART, AVATAR_VIEWBOX, DEFAULT_PLANS, ICONS, type Plans, TRAVEL_LABEL, formatPrice } from '@zorion/core';
+import type { Options, Plan, mount } from './landingcity';
+import './landing.css';
 
-// The landing page, built to the approved mockup: a map where everyone's route meets in the middle,
-// three map scenes with a card each, the Pro table (from the plans set in the admin portal) and a pink close.
+// The landing page is a meetup you can play: eight scenes over the app's own 3D Singapore, one camera that follows the
+// scroll. Built to the approved mockup. The city (landingcity.ts) loads after the words; until then, and on devices
+// that can't draw it, each scene shows a picture of itself (stills/, made by scripts/landing-stills.mjs).
 
-const art = (inner: string, viewBox: string, w: number, h: number, label?: string) => (
-  <svg viewBox={viewBox} width={w} height={h} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} dangerouslySetInnerHTML={{ __html: inner }} />
-);
-const Head = ({ size }: { size: number }) => art(ART.headChef!, '-6 -14 132 126', size, Math.round(size * 126 / 132));
-const Pig = ({ w, star, label }: { w: number; star?: boolean; label: string }) => art(star ? ART.fullStarRim! : ART.fullChef!, '0 -22 240 254', w, Math.round(w * 254 / 240), label);
-const Food = ({ name, size }: { name: string; size: number }) => art(ICONS[name] ?? ICONS.star!, '0 0 24 24', size, size);
-const Tick = () => <svg viewBox="0 0 24 24" width={18} height={18} aria-hidden="true"><path d="M5 12.5 L10 17.5 L19 7" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+const FOOD = [['ramen', 'Ramen'], ['izakaya', 'Izakaya'], ['pizza', 'Pizza'], ['tacos', 'Tacos'], ['cocktail', 'Cocktails'], ['bar', 'Bar']] as const;
+/** What five made-up friends vote for; the first vote is the visitor's own. */
+const VOTES = [['ramen', 'pizza'], ['ramen', 'tacos'], ['izakaya', 'cocktail'], ['ramen'], ['pizza', 'bar']];
+/** Where everyone starts, in tens of metres from Kampong Glam. The visitor comes first. */
+const PEOPLE = [['You', -62, -34], ['Mia', 52, -44], ['Theo', -66, 34], ['Jun', -14, 84], ['Ana', 64, 22], ['Kai', -8, -66]] as const;
+const CREW: Options['people'] = PEOPLE.map(([, dx, dz]) => ({ dx, dz }));
+/** What the city works out for those starts, shown until it has loaded. */
+const PLAN: Plan = { longest: 13, you: 9, places: [[0, 'Lucky Trotter', 11, 15], [1, 'Midnight Oven', 9, 16], [4, 'Star Table', 6, 16], [2, 'Pink Hat Kitchen', 10, 17], [3, 'Fair Middle', 13, 17]].map(([id, name, you, longest]) => ({ id, name, you, longest }) as Plan['places'][number]) };
+const STEPS = [['Invite', 1], ['Food', 2], ['Place', 3], ['Confirmed', 5]] as const;
+const STEP_AT = [-1, 0, 1, 2, 2, 3, 4, 4];
+const LAST = 7;
+const NIGHT_FROM = 2; // the scene where night falls, once every vote is in
+const UPRIGHT = '(max-width: 899px), (max-aspect-ratio: 21/20)'; // the same line as landing.css
 
-/** The drawn streets behind every scene. */
-function Streets({ w, h, dark }: { w: number; h: number; dark?: boolean }) {
-  const k = h / 940;
-  return (
-    <>
-      <rect width={w} height={h} fill={dark ? '#17171b' : '#ececf0'} />
-      <path d={`M0 ${808 * k} C360 ${583 * k} 648 ${959 * k} 1008 ${771 * k} S1440 ${489 * k} 1460 ${564 * k}`} fill="none" stroke={dark ? '#18202c' : '#dce6f2'} strokeWidth={80 * k} strokeLinecap="round" />
-      <rect x="806" y={94 * k} width="187" height={160 * k} rx="16" fill={dark ? '#1a211b' : '#e1ecdd'} />
-      <rect x="173" y={395 * k} width="144" height={122 * k} rx="16" fill={dark ? '#1a211b' : '#e1ecdd'} />
-      <path d={`M0 ${216 * k} H1440 M0 ${508 * k} H1440 M0 ${780 * k} H1440 M259 0 V${h} M720 0 V${h} M1181 0 V${h} M1008 0 L490 ${h}`} fill="none" stroke={dark ? '#2a2a31' : '#fff'} strokeWidth="16" strokeLinecap="round" />
-    </>
-  );
+const STILLS = import.meta.glob<string>('./stills/*.webp', { eager: true, query: '?url&no-inline', import: 'default' });
+const still = (name: string) => STILLS[`./stills/${name}.webp`];
+/** Which part of a wide picture to keep when the window is narrower, in %: where its ring or map is. */
+const KEEP = [50, 69, 69, 67, 68, 69, 25, 50];
+
+const SEG = (2 * Math.PI * 35) / 6;
+const dash = (n: number) => `${`${SEG - 5} 5 `.repeat(n)}0 300`;
+const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const draw = (inner: string, viewBox: string, w: number, h = w) => <svg viewBox={viewBox} width={w} height={h} aria-hidden="true" dangerouslySetInnerHTML={{ __html: inner }} />;
+const icon = (name: string, size = 28) => draw(ICONS[name]!, '0 0 24 24', size);
+
+/** The made-up meetup is always a week or so away: "Fri 8 Jan, 8:00 PM". */
+function friday(now = new Date()) {
+  const d = new Date(now);
+  d.setDate(d.getDate() + (((5 - d.getDay() + 7) % 7) || 7));
+  const part = (o: Intl.DateTimeFormatOptions) => d.toLocaleDateString('en-GB', o);
+  return `${part({ weekday: 'short' })} ${d.getDate()} ${part({ month: 'short' })}, 8:00 PM`;
 }
-const Pins = ({ pins, r, size }: { pins: Array<[number, number, string]>; r: number; size: number }) => (
-  <g fontFamily="Rubik Variable, Rubik, sans-serif" fontSize={size} fontWeight="800" textAnchor="middle">
-    {pins.map(([x, y, l]) => <g key={l}><circle cx={x} cy={y} r={r} fill="#0b0b0d" /><text x={x} y={y + size * 0.35} fill="#fff">{l}</text></g>)}
-  </g>
-);
-/** Where a floating chip sits: one place on wide screens, another on phones. */
-const spot = (x: number, y: number, mx: number, my: number) => ({ '--x': `${x}%`, '--y': `${y}%`, '--mx': `${mx}%`, '--my': `${my}%` }) as CSSProperties;
-const routes = (pins: Array<[number, number, string]>, mx: number, my: number) => pins.map(([x, y]) => `M${x} ${y} H${mx} V${my}`).join(' ');
 
-const MOBILE_PINS: Array<[number, number, string]> = [[110, 66, 'M'], [345, 58, 'A'], [40, 241, 'S'], [355, 248, 'L'], [125, 343, 'P'], [270, 339, 'D']];
-const MIDDLE_PINS: Array<[number, number, string, string]> = [[640, 120, 'M', 'Maya · 16 min'], [1330, 130, 'J', 'Jonah · 15 min'], [590, 420, 'S', 'Sofia · 15 min'], [1350, 450, 'L', 'Leo · 13 min'], [790, 650, 'P', 'Priya · 16 min'], [1190, 660, 'D', 'Dev · 16 min']];
-// [icon, label, desktop x%, y%, phone x%, y%, picked]
-const CHIPS: Array<[string, string, number, number, number, number, boolean]> = [['pizza', 'Pizza', 50, 14, 8, 8, true], ['ramen', 'Ramen', 72, 30, 52, 16, true], ['tacos', 'Tacos', 46, 52, 22, 34, true], ['bar', 'Bar', 84, 12, 60, 40, true], ['cocktail', 'Cocktails', 86, 62, 6, 56, false], ['izakaya', 'Izakaya', 64, 76, 50, 62, true]];
-const PEOPLE: Array<[string, string, number, number, number, number]> = [['Maya', 'Host', 8, 14, 6, 6], ['Jonah', 'Voted', 30, 28, 50, 14], ['Sofia', 'Voted', 10, 46, 10, 30], ['Leo', 'Voted', 34, 60, 48, 40], ['Priya', 'Choosing', 12, 76, 6, 54], ['Dev', 'Not yet', 40, 84, 46, 66]];
-
-function planRows(p: Plans): Array<[string, string, string]> {
-  const yes = (v: boolean) => (v ? 'Yes' : '—');
-  const travel = (m: Plans['free']['travel']) => m.map((x) => TRAVEL_LABEL[x]).join(', ');
-  const meetups = (n: number) => (n === 0 ? 'No limit' : `${n} at a time`);
-  const rows: Array<[string, string, string]> = [
-    ['Ads', p.free.ads ? 'Shown' : 'None', p.pro.ads ? 'Shown' : 'None'],
-    ['Group size', `Up to ${p.free.groupSize}`, `Up to ${p.pro.groupSize}`],
-    ['Meetups', meetups(p.free.activeMeetups), meetups(p.pro.activeMeetups)],
-    ['Trip times', travel(p.free.travel), travel(p.pro.travel)],
-    ['Own food options', yes(p.free.ownCategories), yes(p.pro.ownCategories)],
-    ['Gold theme', yes(p.free.goldTheme), yes(p.pro.goldTheme)],
+/** What Free and Pro include, as set in the admin portal. */
+function planRows({ free, pro, price }: Plans): Array<[string, string, string]> {
+  const yes = (v: boolean) => (v ? 'Yes' : 'No');
+  const travel = (m: Plans['free']['travel']) => m.map((x, i) => (i ? TRAVEL_LABEL[x].toLowerCase() : TRAVEL_LABEL[x])).join(', ');
+  const meetups = (n: number) => (n ? `${n} at a time` : 'No limit');
+  const rows: Array<[string, string, string] | false> = [
+    ['Ads', free.ads ? 'Shown' : 'None', pro.ads ? 'Shown' : 'None'],
+    ['Group size', `Up to ${free.groupSize}`, `Up to ${pro.groupSize}`],
+    (free.activeMeetups > 0 || pro.activeMeetups > 0) && ['Meetups', meetups(free.activeMeetups), meetups(pro.activeMeetups)],
+    ['Trip times', travel(free.travel), travel(pro.travel)],
+    ['Guests pick how they travel', yes(free.guestTravel), yes(pro.guestTravel)],
+    ['Your own food options', yes(free.ownCategories), yes(pro.ownCategories)],
+    ['Gold theme', yes(free.goldTheme), yes(pro.goldTheme)],
+    (price.monthly > 0 || price.yearly > 0) && ['Price', 'S$0', [price.monthly && `${formatPrice(price.monthly)} a month`, price.yearly && `${formatPrice(price.yearly)} a year`].filter(Boolean).join(' or ')],
   ];
-  if (p.price.monthly || p.price.yearly) rows.push(['Price', 'S$0', [p.price.monthly && `${formatPrice(p.price.monthly)} / month`, p.price.yearly && `${formatPrice(p.price.yearly)} / year`].filter(Boolean).join(' or ')]);
-  return rows;
+  return rows.filter((r) => r !== false);
 }
 
 interface Config { appUrl: string; contactEmail: string | null; plans: Plans }
 
 export function Landing() {
-  const root = useRef<HTMLDivElement>(null);
   const [config, setConfig] = useState<Config | null>(null);
   useEffect(() => { fetch('/api/public/config').then((r) => (r.ok ? r.json() : null)).then(setConfig).catch(() => {}); }, []);
   const app = config?.appUrl ?? 'https://zorionapp.midnightpoetry.studio';
 
-  // Smooth scrolling and scroll reveals, loaded after first paint and skipped for reduced motion.
-  useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { root.current?.classList.add('still'); return; }
-    let stop = () => {};
-    let live = true;
-    (async () => {
-      const [{ gsap }, { ScrollTrigger }, { default: Lenis }] = await Promise.all([import('gsap'), import('gsap/ScrollTrigger'), import('lenis')]);
-      if (!live) return;
-      gsap.registerPlugin(ScrollTrigger);
-      const lenis = new Lenis();
-      lenis.on('scroll', ScrollTrigger.update);
-      const tick = (time: number) => lenis.raf(time * 1000);
-      gsap.ticker.add(tick);
-      gsap.ticker.lagSmoothing(0);
-      const ctx = gsap.context(() => {
-        gsap.utils.toArray<HTMLElement>('.lp-card').forEach((el) => gsap.fromTo(el, { y: 40, opacity: 0 }, { y: 0, opacity: 1, duration: 0.8, ease: 'power3.out', scrollTrigger: { trigger: el, start: 'top 88%' } }));
-        gsap.fromTo('.lp-close .giant', { yPercent: 25 }, { yPercent: 0, ease: 'none', scrollTrigger: { trigger: '.lp-close', start: 'top bottom', end: 'bottom bottom', scrub: true } });
-      }, root);
-      stop = () => { ctx.revert(); gsap.ticker.remove(tick); lenis.destroy(); };
-    })().catch(() => root.current?.classList.add('still'));
-    return () => { live = false; stop(); };
-  }, []);
+  const [at, setAt] = useState(0); // the scene in view
+  const [view, setView] = useState<'loading' | 'live' | 'pictures'>('loading');
+  const [dark, setDark] = useState(false);
+  const [keys, setKeys] = useState<string[]>(['ramen', 'izakaya']);
+  const [voted, setVoted] = useState(1);
+  const [plan, setPlan] = useState(PLAN);
+  const [picked, setPicked] = useState<number | null>(null);
 
-  // The hero map is one city: drawn flat first (and for reduced motion or no WebGL), then the 3D scene
-  // takes over from that exact view, rises into 3D, and settles back to flat as it scrolls away.
-  const hero = useRef<HTMLElement>(null);
+  const all = voted >= PEOPLE.length;
+  const night = at > NIGHT_FROM || (at === NIGHT_FROM && all);
+  const places = plan.places;
+  const spot = places.find((q) => q.id === picked) ?? places[0]!;
+  const count = (k: string, friends = VOTES.length) => (keys.includes(k) ? 1 : 0) + VOTES.slice(0, friends).filter((v) => v.includes(k)).length;
+  const [winKey, winName] = FOOD.reduce((a, b) => (count(b[0]) > count(a[0]) || (count(b[0]) === count(a[0]) && keys.includes(b[0]) && !keys.includes(a[0])) ? b : a));
+
+  const root = useRef<HTMLDivElement>(null);
+  const sky = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const phoneStage = useRef<HTMLDivElement>(null);
-  const pig = useRef<HTMLDivElement>(null);
-  const phonePig = useRef<HTMLDivElement>(null);
+  const pins = useRef<HTMLDivElement>(null);
+  const city = useRef<ReturnType<typeof mount>>(undefined);
+  const lenis = useRef<Lenis>(undefined);
+  const all$ = useCallback((q: string) => [...(root.current?.querySelectorAll<HTMLElement>(q) ?? [])], []);
+
+  // ---------- what the scroll moves directly, without redrawing the page ----------
+  const fade = useCallback((p: number) => {
+    const near = (a: number, b: number) => clamp(Math.min((p - a) / 0.4 + 1, (b - p) / 0.4 + 1));
+    for (const [q, v] of [['left', near(1, 5)], ['right', near(6, 6)], ['low', Math.max(near(0, 0), near(LAST, LAST))]] as const) for (const n of all$(`.lp-scrim.${q}`)) n.style.opacity = String(v);
+    all$('.lp-col').forEach((n, i) => { n.style.opacity = String(clamp(1 - (Math.abs(p - i) - 0.18) / 0.36)); });
+  }, [all$]);
+  /** The headline sets behind the skyline as you leave, and the name rises behind it at the end. */
+  const words = useCallback((p: number, shift: readonly [number, number] = [0, 0]) => {
+    const [title] = all$('.lp-stage > h1'), [sign] = all$('.lp-sign'), rise = clamp((p - 6.35) / 0.65);
+    if (title) Object.assign(title.style, { transform: `translateY(${shift[0]}px)`, opacity: String(clamp(1 - (p - 0.12) / 0.4)) });
+    if (sign) Object.assign(sign.style, { transform: `translateY(calc(${shift[1]}px + ${(1 - rise) ** 3 * 75}%))`, opacity: rise ? '1' : '0' });
+  }, [all$]);
+
+  const scrolled = useCallback((jump = false) => {
+    const tops = all$('.lp-scene').map((n) => n.offsetTop), y = window.scrollY;
+    let i = 0;
+    while (i < LAST && y >= tops[i + 1]!) i++;
+    const p = i === LAST ? LAST : i + (y - tops[i]!) / Math.max(1, tops[i + 1]! - tops[i]!);
+    if (city.current) city.current.scroll(p, jump); else { fade(p); words(p); }
+    setAt(Math.round(p));
+  }, [all$, fade, words]);
+  useEffect(() => {
+    const move = () => scrolled();
+    move();
+    window.addEventListener('scroll', move, { passive: true });
+    window.addEventListener('resize', move);
+    return () => { window.removeEventListener('scroll', move); window.removeEventListener('resize', move); };
+  }, [scrolled]);
+
+  // ---------- the city, once the words have painted ----------
+  useEffect(() => {
+    if (!canDraw()) { setView('pictures'); return; }
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+    let gone = false;
+    const stop = () => { city.current?.destroy(); city.current = undefined; };
+    const onFail = () => { stop(); setView('pictures'); scrolled(); };
+    const put = (n: Element | undefined, pos: { x: number; y: number; on: boolean } | null, show: number) => {
+      if (!(n instanceof HTMLElement)) return;
+      const on = !!pos?.on && show > 0.02;
+      n.style.visibility = on ? 'visible' : 'hidden';
+      if (on) { n.style.transform = `translate(${pos.x}px, ${pos.y}px)`; n.style.opacity = String(show); }
+    };
+    const timer = setTimeout(() => import('./landingcity').then((m) => {
+      if (gone) return;
+      city.current = m.mount(stage.current!, {
+        people: CREW, sky: sky.current!, still: calm.matches,
+        onPlan: setPlan,
+        onReady: () => setView('live'),
+        onFail,
+        onFrame: (project, s) => {
+          fade(s.p);
+          words(s.p, [s.horizon - s.from[0], s.horizon - s.from[1]]);
+          const near = (i: number) => clamp(1.9 - Math.abs(s.p - i) * 3.4), kids = [...pins.current!.children];
+          const [who, rest] = [kids.slice(0, PEOPLE.length), kids.slice(PEOPLE.length)];
+          who.forEach((n, i) => put(n, project(s.people[i]!), near(3)));
+          put(rest[0], project(s.hub), near(3));
+          s.places.forEach((q, i) => put(rest[1 + i], project(q.at, 3), near(4)));
+          put(rest[6], s.spot && project(s.spot, 2.2), near(5));
+        },
+      });
+      scrolled(true);
+    }).catch(() => { if (!gone) onFail(); }), 350);
+    const onCalm = () => city.current?.setStill(calm.matches);
+    calm.addEventListener('change', onCalm);
+    return () => { gone = true; clearTimeout(timer); calm.removeEventListener('change', onCalm); stop(); };
+  }, [fade, words, scrolled]);
+
+  // Smooth wheel scrolling, loaded last and left out for reduced motion.
   useEffect(() => {
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    let webgl = false;
-    try { const c = document.createElement('canvas'); webgl = !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { webgl = false; }
-    if (!webgl) return;
-    const phone = matchMedia('(max-width: 760px)');
-    let stop = () => {};
-    let live = true;
-    let run = 0;
-    const mount = () => {
-      stop();
-      stop = () => {};
-      hero.current?.classList.remove('is3d');
-      const mine = ++run;
-      import('./hero3d').then(({ mountHero }) => {
-        const box = phone.matches ? phoneStage.current : stage.current;
-        if (!live || mine !== run || !box) return;
-        const el = hero.current;
-        try { stop = mountHero(box, phone.matches ? phonePig.current : pig.current, () => el?.classList.add('is3d')); } catch { el?.classList.remove('is3d'); }
-      }).catch(() => {});
-    };
-    // Wait for the headline to paint first, so the scene never competes with it.
-    const timer = window.setTimeout(mount, 350);
-    phone.addEventListener('change', mount);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-      phone.removeEventListener('change', mount);
-      stop();
-      hero.current?.classList.remove('is3d');
-    };
+    let gone = false;
+    import('lenis').then(({ default: Smooth }) => { if (!gone) lenis.current = new Smooth({ autoRaf: true }); }).catch(() => {});
+    return () => { gone = true; lenis.current?.destroy(); lenis.current = undefined; };
   }, []);
+  const go = (i: number) => {
+    const n = all$('.lp-scene')[i]!;
+    if (lenis.current) lenis.current.scrollTo(n); else n.scrollIntoView();
+  };
 
-  const plans = config?.plans ?? DEFAULT_PLANS;
+  // ---------- the story ----------
+  useEffect(() => { // friends vote one by one while their scene is in view
+    if (at < NIGHT_FROM) { setVoted(1); return; }
+    if (at > NIGHT_FROM) { setVoted(PEOPLE.length); return; }
+    if (all) return;
+    const t = setTimeout(() => setVoted((n) => n + 1), 520);
+    return () => clearTimeout(t);
+  }, [at, voted, all]);
+  useEffect(() => {
+    city.current?.set({ lit: at === 1 ? Math.min(1, keys.length) : at === NIGHT_FROM ? voted : PEOPLE.length, night, gold: at === 6, chosen: spot.id });
+  }, [at, keys, voted, night, spot.id, view]);
+  useEffect(() => { // the words change colour as the edge of the night passes them, not before
+    const t = setTimeout(() => setDark(night), view !== 'live' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : night ? 820 : 520);
+    return () => clearTimeout(t);
+  }, [night, view]);
+
+  const flip = (k: string) => setKeys((was) => (was.includes(k) ? was.filter((x) => x !== k) : [...was.slice(was.length < 3 ? 0 : 1), k]));
+  const grab = (i: number) => (e: PointerEvent<HTMLButtonElement>) => {
+    const n: HTMLButtonElement = e.currentTarget, id = e.pointerId, from = stage.current!.getBoundingClientRect(), off = new AbortController();
+    if (e.button !== 0) return;
+    e.preventDefault();
+    n.setPointerCapture(id);
+    n.focus({ preventScroll: true });
+    const to = (x: globalThis.PointerEvent, done: boolean) => { if (x.pointerId === id) city.current?.drag(i, x.clientX - from.left, x.clientY - from.top, done); };
+    n.addEventListener('pointermove', (x) => to(x, false), { signal: off.signal });
+    for (const end of ['pointerup', 'pointercancel'] as const) n.addEventListener(end, (x) => { if (x.pointerId !== id) return; off.abort(); if (end === 'pointerup') to(x, true); }, { signal: off.signal });
+  };
+  const nudge = (i: number) => (e: KeyboardEvent) => {
+    const d = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key];
+    if (d) { e.preventDefault(); city.current?.nudge(i, ...d); }
+  };
+
+  const rows = useMemo(() => planRows(config?.plans ?? DEFAULT_PLANS), [config]);
+  const top = Math.max(...places.map((q) => q.longest)) * 1.08;
+  const picture = (name: string, keep: number, first = false) => (
+    <picture key={name}><source media={UPRIGHT} srcSet={still(`tall-${name}`)} /><img src={still(`wide-${name}`)} alt="" fetchPriority={first ? 'high' : 'auto'} style={{ '--keep': `${keep}%` } as CSSProperties} /></picture>
+  );
+
   return (
-    <div className="lp" ref={root}>
-      {/* ---------- hero ---------- */}
-      <section className="lp-hero" ref={hero}>
-        <CityPlan className="lp-hero-map" target={pig} />
-        <div className="lp-city" ref={stage} />
-        <div className="lp-glow" aria-hidden="true" />
-        <header className="lp-top">
-          <a className="brandmark" href="/"><Head size={44} />Zorion</a>
-          <a className="cta dark small" href={app}>Start a meetup</a>
-        </header>
-        <div className="lp-intro">
-          <h1 className="display">{['Meet', 'in', 'the', 'middle.'].map((w, i) => <span key={w} style={{ animationDelay: `${0.1 + i * 0.12}s` }}>{w}</span>)}</h1>
-          <p>Good fortune, fair walk. Zorion finds the place that's a fair walk for everyone in your group.</p>
-          <a className="cta" href={app}>Start a meetup, free</a>
-          <small>Friends join from a link. No sign-up, no app.</small>
-          <div className="lp-hero-pig bob" ref={pig}><Pig w={190} label="Zorion the black pig, standing at the middle" /></div>
-        </div>
-        {/* Phones get the map as its own block under the words, like the mockup. */}
-        <div className="lp-hero-mobile">
-          <CityPlan className="lp-plan" target={phonePig} />
-          <div className="lp-city" ref={phoneStage} />
-          <div className="bob" ref={phonePig}><Pig w={130} label="Zorion the black pig" /></div>
-        </div>
-      </section>
+    <div className="lp" ref={root} data-at={at} data-dark={dark || undefined} data-view={view}>
+      <header className="lp-head">
+        <div className="lp-brand">{draw(ART.headChefRim!, '-6 -14 132 126', 40, 39)}<span className="lp-t">Zorion</span></div>
+        <ol className="lp-steps" aria-label="How a meetup goes">{STEPS.map(([name, i], k) => <li key={name} className={k < STEP_AT[at]! ? 'on' : k === STEP_AT[at] ? 'on now' : ''}><button onClick={() => go(i)} aria-current={k === STEP_AT[at] ? 'step' : undefined}><i />{name}</button></li>)}</ol>
+        <a className="lp-btn small" href={app}>Start a meetup</a>
+      </header>
 
-      {/* ---------- you set the ballot ---------- */}
-      <section className="lp-scene">
-        <svg className="lp-scene-map" viewBox="0 0 1440 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><Streets w={1440} h={640} /></svg>
-        <div className="lp-floats" aria-hidden="true">
-          {CHIPS.map(([icon, label, x, y, mx, my, on], i) => <div key={label} className={`lp-chip float ${on ? '' : 'off'}`} style={{ ...spot(x, y, mx, my), animationDuration: `${3.2 + i * 0.5}s`, animationDelay: `${i * 0.3}s` }}><Food name={icon} size={28} />{label}{on && <Tick />}</div>)}
+      <main>
+        <div className="lp-stage">
+          {view !== 'live' && (at === 0 || at === LAST) && picture(at ? 'nightsky' : 'daysky', 50)}
+          <div ref={sky} aria-hidden="true" />
+          <h1 className="lp-t lp-word">Meet in <br />the middle.</h1>
+          <div className="lp-t lp-word lp-sign" aria-hidden="true">Zorion</div>
+          {view !== 'live' && picture(String(at), KEEP[at]!, at === 0)}
+          <div ref={stage} role="img" aria-label="A 3D map of Singapore. Zorion, a black pig in a chef's hat, stands in a ring of light." />
+          <div className="lp-scrim left"><i /><i /></div>
+          <div className="lp-scrim right" />
+          <div className="lp-shade" />
+          <div className="lp-scrim low"><i /><i /></div>
         </div>
-        <div className="lp-card left">
-          <h2 className="display">You set the ballot.</h2>
-          <p>Pick up to six food options. Your crew votes on them.</p>
-        </div>
-      </section>
 
-      {/* ---------- they tap in ---------- */}
-      <section className="lp-scene">
-        <svg className="lp-scene-map" viewBox="0 0 1440 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><Streets w={1440} h={640} /></svg>
-        <div className="lp-floats" aria-hidden="true">
-          {PEOPLE.map(([name, status, x, y, mx, my], i) => <div key={name} className="lp-person pop" style={{ ...spot(x, y, mx, my), animationDelay: `${0.2 + i * 0.3}s` }}><span className="av">{name[0]}</span>{name}<small>{status}</small>{status === 'Voted' && <Tick />}{status === 'Choosing' && <i className="dot" />}</div>)}
-        </div>
-        <div className="lp-card right">
-          <h2 className="display">They tap in. No sign-up.</h2>
-          <p>Friends open your link, tap their name, reply and share where they're starting from. Each votes for up to half the options.</p>
-        </div>
-      </section>
-
-      {/* ---------- the fair middle ---------- */}
-      <section className="lp-scene tall">
-        <svg className="lp-scene-map wide" viewBox="0 0 1440 720" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Map: every route leads to the fair middle, with each walk time">
-          <Streets w={1440} h={720} />
-          <defs><radialGradient id="lpm"><stop offset="0%" stopColor="#ffa6fc" stopOpacity="0.6" /><stop offset="60%" stopColor="#ffa6fc" stopOpacity="0.2" /><stop offset="100%" stopColor="#ffa6fc" stopOpacity="0" /></radialGradient></defs>
-          <circle className="pulse" cx="980" cy="370" r="188" fill="url(#lpm)" />
-          <path className="dash" d={routes(MIDDLE_PINS.map(([x, y, l]) => [x, y, l]), 980, 370)} fill="none" stroke="#0b0b0d" strokeWidth="4.5" strokeDasharray="7 7" strokeLinecap="round" strokeLinejoin="round" />
-          <Pins pins={MIDDLE_PINS.map(([x, y, l]) => [x, y, l])} r={22} size={18} />
-          <g fontFamily="Rubik Variable, Rubik, sans-serif" fontSize="18" fontWeight="700" textAnchor="middle" fill="#0b0b0d">{MIDDLE_PINS.map(([x, y, , t]) => <text key={t} x={x} y={y > 600 ? y + 48 : y - 36}>{t}</text>)}</g>
-          <circle cx="980" cy="370" r="40" fill="#fff" stroke="#0b0b0d" strokeWidth="2" />
-          <g transform="translate(952 343) scale(0.48)" dangerouslySetInnerHTML={{ __html: ART.headChef! }} />
-        </svg>
-        <svg className="lp-scene-map phone" viewBox="0 0 390 380" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
-          <Streets w={390} h={380} />
-          <circle className="pulse" cx="195" cy="187" r="125" fill="url(#lpm)" />
-          <path className="dash" d={routes(MOBILE_PINS, 195, 187)} fill="none" stroke="#0b0b0d" strokeWidth="3" strokeDasharray="7 7" strokeLinecap="round" strokeLinejoin="round" />
-          <Pins pins={MOBILE_PINS} r={15} size={12} />
-          <circle cx="195" cy="187" r="27" fill="#fff" stroke="#0b0b0d" strokeWidth="2" />
-          <g transform="translate(176 169) scale(0.32)" dangerouslySetInnerHTML={{ __html: ART.headChef! }} />
-        </svg>
-        <div className="lp-card left">
-          <h2 className="display">Zorion finds the fair middle.</h2>
-          <p>He lists the places closest to everyone. You shortlist, the crew picks one, and the link shows the way there.</p>
-          <div className="tags"><span className="t dark">Fiore Pizza</span><span className="t pink">Longest walk 16 min</span><span className="t">Shortest 13 min</span></div>
-        </div>
-      </section>
-
-      {/* ---------- Pro ---------- */}
-      <section className="lp-pro" id="pro">
-        <svg className="lp-scene-map" viewBox="0 0 1440 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true" style={{ opacity: 0.55 }}><Streets w={1440} h={800} dark /></svg>
-        <div className="lp-pro-inner">
-          <div className="lp-stage">
-            <div className="sweep" aria-hidden="true" />
-            {[[12, 10, 20], [82, 16, 16], [20, 62, 14], [76, 58, 18]].map(([x, y, s], i) => <svg key={i} className="twinkle" viewBox="0 0 24 24" aria-hidden="true" style={{ left: `${x}%`, top: `${y}%`, width: s, height: s, animationDelay: `${i * 0.3}s` }}><path d="M12 1 L14.6 8.4 L22.5 8.6 L16.2 13.4 L18.5 20.9 L12 16.4 L5.5 20.9 L7.8 13.4 L1.5 8.6 L9.4 8.4 Z" fill="#f5c242" /></svg>)}
-            <div className="bob"><Pig w={300} star label="Zorion in gold star sunglasses" /></div>
+        <div className="lp-pins"><div ref={pins}>
+          {PEOPLE.map(([name], i) => (
+            <button key={name} className="lp-pin who" aria-label={`${name}: drag, or use the arrow keys, to change the starting point`} onPointerDown={grab(i)} onKeyDown={nudge(i)}>
+              {i ? <span className="lp-ini">{name[0]}</span> : <span className="lp-me">{draw(AVATAR_ART.plain, AVATAR_VIEWBOX, 38, 37)}</span>}<span className="lp-tag">{name}</span>
+            </button>
+          ))}
+          <div className="lp-pin mid" aria-hidden="true"><span className="lp-tag">Middle</span></div>
+          {[0, 1, 2, 3, 4].map((i) => <div key={i} className="lp-pin" aria-hidden="true"><span className={`lp-num${places[i]?.id === spot.id ? ' on' : ''}`}>{i + 1}</span></div>)}
+          <div className="lp-pin venue" aria-hidden="true">
+            <svg viewBox="0 0 40 50" width="48" height="60"><path d="M20 48 C20 48 4 31 4 18 A16 16 0 1 1 36 18 C36 31 20 48 20 48 Z" fill="currentColor" stroke="#0b0b0d" strokeWidth="3" strokeLinejoin="round" /><svg x="9" y="7" width="22" height="22" viewBox="0 0 24 24" color="#0b0b0d" dangerouslySetInnerHTML={{ __html: ICONS[winKey]! }} /></svg>
+            <span className="lp-tag">{spot.name}</span>
           </div>
-          <div className="lp-pro-copy">
-            <h2 className="display">Pro</h2>
-            <p>Hosting is free. Pro removes the ads and adds more.</p>
-            <div className="lp-table"><table>
-              <thead><tr><th scope="col" /><th scope="col">Free</th><th scope="col">Pro</th></tr></thead>
-              <tbody>{planRows(plans).map(([k, f, p]) => <tr key={k}><th scope="row">{k}</th><td>{f}</td><td>{p}</td></tr>)}</tbody>
-            </table></div>
-            <div className="lp-btns"><a className="cta gold" href={`${app}/pro`}>Go Pro</a><a className="cta ghost" href={app}>Start free</a></div>
+        </div></div>
+
+        <section className="lp-scene first"><div className="lp-col">
+          <p className="lp-p"><strong>Good fortune, fair walk.</strong> Zorion finds a place to eat that's a fair walk for everyone in your group.</p>
+          <div className="lp-btns"><a className="lp-btn" href={app}>Start a meetup</a><button className="lp-btn two" onClick={() => go(1)}>Try it here</button></div>
+          <p className="lp-m">Free to host. Friends join from a link.</p>
+        </div></section>
+
+        <section className="lp-scene"><div className="lp-col">
+          <h2 className="lp-t lp-h2">Pick the food. Send one link.</h2>
+          <p className="lp-p">Offer up to six options and vote first. Go on, pick up to three.</p>
+          <div className="lp-plates">{FOOD.map(([k, name]) => <button key={k} className="lp-plate" aria-pressed={keys.includes(k)} onClick={() => flip(k)}><span className="lp-rim"><span>{icon(k)}</span></span>{name}</button>)}</div>
+        </div></section>
+
+        <section className="lp-scene"><div className="lp-col">
+          <h2 className="lp-t lp-h2">Friends vote from the link.</h2>
+          <p className="lp-p">They tap their name and vote in the browser. No account, no app.</p>
+          <div className="lp-plates">{FOOD.map(([k, name]) => {
+            const n = count(k, voted - 1);
+            return <div key={k} className={`lp-plate${all && k === winKey ? ' won' : ''}`}><span className="lp-rim"><svg viewBox="0 0 76 76" aria-hidden="true"><circle cx="38" cy="38" r="35" strokeDasharray={dash(6)} /><circle cx="38" cy="38" r="35" strokeDasharray={dash(n)} /></svg><span>{icon(k)}</span></span><span>{name} <b>{n}</b></span></div>;
+          })}</div>
+          <p className="lp-p lp-status" role="status">{all ? `${winName} wins with ${count(winKey)} votes.` : `${voted} of 6 voted`}</p>
+        </div></section>
+
+        <section className="lp-scene"><div className="lp-col">
+          <h2 className="lp-t lp-h2">Zorion finds the fair middle.</h2>
+          <p className="lp-p">He keeps the longest walk as short as he can.{view !== 'pictures' && ' Drag anyone and the middle moves.'}</p>
+          <div className="lp-walks" role="status">
+            <div><div className="lp-m">Longest walk</div><div className="lp-t">{plan.longest} min</div></div>
+            <div><div className="lp-m">You</div><div className="lp-t">{plan.you} min</div></div>
           </div>
-        </div>
-      </section>
+          <p className="lp-m">In a real meetup, friends show as rough areas unless they share their pin. Starting points are deleted when it ends.</p>
+        </div></section>
 
-      {/* ---------- how Zorion treats people ---------- */}
-      <section className="lp-points">
-        {[['Once.', "A starting point is used once, to find the middle. The crew sees walk times, never where anyone is."],
-          ['No account.', 'Guests join with their name and a short code.'],
-          ['Stripe.', 'Card details go straight to Stripe. Zorion never sees them.'],
-          ['Labelled.', 'Ads and sponsored spots are always marked.']].map(([t, d]) => <div key={t}><div className="display">{t}</div><p>{d}</p></div>)}
-      </section>
+        <section className="lp-scene"><div className="lp-col">
+          <h2 className="lp-t lp-h2">Pick a place nearby.</h2>
+          <p className="lp-p">The fairest walk comes first. Choose one, or shortlist a few and let everyone vote.</p>
+          <div className="lp-places">{places.map((q, i) => (
+            <button key={q.id} className="lp-row" aria-pressed={q.id === spot.id} aria-label={`${q.name}. Longest walk ${q.longest} minutes, you ${q.you}`} onClick={() => setPicked(q.id)}>
+              <span className="lp-dot">{i + 1}</span><span>{q.name}</span><span className="lp-trip"><i /><b style={{ left: `${(q.longest / top) * 100}%` }} /><b className="me" style={{ left: `${(q.you / top) * 100}%` }} /></span><span>{q.longest} min</span>
+            </button>
+          ))}</div>
+          <p className="lp-m lp-key"><span><b className="me" />You</span><span><b />Longest walk</span></p>
+        </div></section>
 
-      {/* ---------- close ---------- */}
-      <section className="lp-close">
-        <div className="bob"><Pig w={180} label="Zorion the black pig" /></div>
-        <div className="giant">Zorion</div>
-        <a className="cta dark" href={app}>Start a meetup, free</a>
-        <nav aria-label="Legal"><span>A Midnight Poetry Studio app</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a>{config?.contactEmail && <a href={`mailto:${config.contactEmail}`}>Contact</a>}</nav>
-      </section>
+        <section className="lp-scene"><div className="lp-col">
+          <h2 className="lp-t lp-h2">It's on.</h2>
+          <p className="lp-p">The same link now shows the plan and the way there.</p>
+          <dl className="lp-facts">{[['Meetup', 'Midnight poetry party'], ['When', friday()], ['Where', spot.name], ['Food', winName], ['Longest walk', `${spot.longest} min`]].map(([t, d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}</dl>
+        </div></section>
+
+        <section className="lp-scene pro" id="pro"><div className="lp-col">
+          <h2 className="lp-t lp-h2">Pro</h2>
+          <p className="lp-p">Hosting is free. Pro removes the ads and adds more.</p>
+          <table className="lp-table">
+            <thead><tr><th scope="col"><span className="only-read">Feature</span></th><th scope="col">Free</th><th scope="col">Pro</th></tr></thead>
+            <tbody>{rows.map(([k, f, p]) => <tr key={k}><th scope="row">{k}</th><td>{f}</td><td>{p}</td></tr>)}</tbody>
+          </table>
+          <div className="lp-btns"><a className="lp-btn gold" href={`${app}/pro`}>Go Pro</a><a className="lp-btn two" href={app}>Start free</a></div>
+          <p className="lp-m">You pay through Stripe. Zorion never sees your card.</p>
+        </div></section>
+
+        <section className="lp-scene last"><div className="lp-col">
+          <h2 className="lp-t">Where are your friends coming from?</h2>
+          <a className="lp-btn" href={app}>Start a meetup</a>
+          <nav className="lp-foot" aria-label="Legal"><span>A Midnight Poetry Studio app</span><a href="/privacy">Privacy</a><a href="/terms">Terms</a>{config?.contactEmail && <a href={`mailto:${config.contactEmail}`}>Contact</a>}</nav>
+        </div></section>
+      </main>
+      <a className="lp-credit" href="https://www.openstreetmap.org/copyright">Map data © OpenStreetMap, SLA</a>
     </div>
   );
 }
