@@ -39,6 +39,11 @@ test('landing page: a meetup you can play over the 3D city, plans from the admin
   await expect(page.locator('.lp-facts')).toContainText(place);
 
   await expect(page.locator('.lp-table')).toContainText('Up to 30');
+  // Stopping partway past a scene: its backing is still there for as long as its words are.
+  for (const part of [0.2, 0.35, 0.45]) {
+    await page.evaluate((k) => window.scrollTo(0, document.querySelector<HTMLElement>('.lp-scene.pro')!.offsetTop + k * innerHeight), part);
+    await expect.poll(() => page.evaluate(() => Number(document.querySelector<HTMLElement>('.lp-scrim.right')!.style.opacity))).toBeGreaterThan(0.75);
+  }
   await expect(page.locator('ins.adsbygoogle')).toHaveCount(0); // no Google ads on the landing page
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
   expect(errors).toEqual([]);

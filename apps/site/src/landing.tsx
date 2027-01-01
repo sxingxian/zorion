@@ -91,10 +91,15 @@ export function Landing() {
   const all$ = useCallback((q: string) => [...(root.current?.querySelectorAll<HTMLElement>(q) ?? [])], []);
 
   // ---------- what the scroll moves directly, without redrawing the page ----------
-  const fade = useCallback((p: number) => {
-    const near = (a: number, b: number) => clamp(Math.min((p - a) / 0.4 + 1, (b - p) / 0.4 + 1));
-    for (const [q, v] of [['left', near(1, 5)], ['right', near(6, 6)], ['low', Math.max(near(0, 0), near(LAST, LAST))]] as const) for (const n of all$(`.lp-scrim.${q}`)) n.style.opacity = String(v);
-    all$('.lp-col').forEach((n, i) => { n.style.opacity = String(clamp(1 - (Math.abs(p - i) - 0.18) / 0.36)); });
+  const fade = useCallback(() => {
+    const scenes = all$('.lp-scene'), h = window.innerHeight, y = window.scrollY;
+    // How far each scene is from filling the window, in windows. One taller than the window counts as here until its end.
+    const away = scenes.map((n) => { const into = y - n.offsetTop; return Math.max(0, -into, into - Math.max(0, n.offsetHeight - h)) / h; });
+    const show = (i: number, from: number, to: number) => clamp((to - away[i]!) / (to - from));
+    all$('.lp-col').forEach((n, i) => { n.style.opacity = String(i ? show(i, 0.25, 0.5) : show(0, 0.1, 0.28)); }); // the first ones rise towards the headline, so they leave sooner
+    // What keeps the words readable goes only after they have.
+    const back = (i: number) => show(i, 0.4, 0.65), story = y >= scenes[1]!.offsetTop && y <= scenes[5]!.offsetTop;
+    for (const [q, v] of [['left', story ? 1 : Math.max(back(1), back(5))], ['right', back(6)], ['low', Math.max(back(0), back(LAST))]] as const) for (const n of all$(`.lp-scrim.${q}`)) n.style.opacity = String(v);
   }, [all$]);
   /** The headline sets behind the skyline as you leave, and the name rises behind it at the end. */
   const words = useCallback((p: number, shift: readonly [number, number] = [0, 0]) => {
@@ -108,7 +113,8 @@ export function Landing() {
     let i = 0;
     while (i < LAST && y >= tops[i + 1]!) i++;
     const p = i === LAST ? LAST : i + (y - tops[i]!) / Math.max(1, tops[i + 1]! - tops[i]!);
-    if (city.current) city.current.scroll(p, jump); else { fade(p); words(p); }
+    fade();
+    if (city.current) city.current.scroll(p, jump); else words(p);
     setAt(Math.round(p));
   }, [all$, fade, words]);
   useEffect(() => {
@@ -140,7 +146,6 @@ export function Landing() {
         onReady: () => setView('live'),
         onFail,
         onFrame: (project, s) => {
-          fade(s.p);
           words(s.p, [s.horizon - s.from[0], s.horizon - s.from[1]]);
           const near = (i: number) => clamp(1.9 - Math.abs(s.p - i) * 3.4), kids = [...pins.current!.children];
           const [who, rest] = [kids.slice(0, PEOPLE.length), kids.slice(PEOPLE.length)];
@@ -155,7 +160,7 @@ export function Landing() {
     const onCalm = () => city.current?.setStill(calm.matches);
     calm.addEventListener('change', onCalm);
     return () => { gone = true; clearTimeout(timer); calm.removeEventListener('change', onCalm); stop(); };
-  }, [fade, words, scrolled]);
+  }, [words, scrolled]);
 
   // Smooth wheel scrolling, loaded last and left out for reduced motion.
   useEffect(() => {
